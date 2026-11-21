@@ -329,10 +329,26 @@ public:
 
         MsRdpEx_OutputMirror_Lock(outputMirror);
 
+        if (IsOutputPartlyHidden())
+            MsRdpEx_OutputMirror_RefreshFromSource(outputMirror);
+
         // RDM reads the shadow bitmap between Lock and Unlock (RdpAxThumbnailManager), so draw the
         // cursor now and undo it in Unlock - that read is what carries the cursor into RDM's recording.
         if (m_CursorOverlay && IsCursorOverlayEnabled())
             MsRdpEx_CursorOverlay_Composite(m_CursorOverlay, outputMirror, m_hInputCaptureWnd, m_hOutputPresenterWnd);
+    }
+
+    // Scroll bars: the output window is larger than the area that holds it, so part of the desktop is never painted.
+    bool IsOutputPartlyHidden()
+    {
+        RECT output = { 0 };
+        RECT holder = { 0 };
+        HWND hParent = m_hOutputPresenterWnd ? GetParent(m_hOutputPresenterWnd) : NULL;
+
+        if (!hParent || !GetClientRect(m_hOutputPresenterWnd, &output) || !GetClientRect(hParent, &holder))
+            return false;
+
+        return (output.right > holder.right) || (output.bottom > holder.bottom);
     }
 
     void STDMETHODCALLTYPE UnlockShadowBitmap()

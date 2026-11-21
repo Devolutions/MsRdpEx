@@ -59,6 +59,38 @@ void MsRdpEx_OutputMirror_SetSourceDC(MsRdpEx_OutputMirror* ctx, HDC hSourceDC)
 	ctx->hSourceDC = hSourceDC;
 }
 
+// With scroll bars mstscax repaints only the visible part of its output window, but its own surface holds the whole
+// remote desktop, so a reader that needs the hidden part copies it from there.
+bool MsRdpEx_OutputMirror_RefreshFromSource(MsRdpEx_OutputMirror* ctx)
+{
+	BITMAP source = { 0 };
+	HGDIOBJ sourceBitmap;
+
+	if (!ctx->hSourceDC || !ctx->hShadowDC)
+		return false;
+
+	sourceBitmap = GetCurrentObject(ctx->hSourceDC, OBJ_BITMAP);
+
+	if (!sourceBitmap || !GetObject(sourceBitmap, sizeof(source), &source)) {
+		MsRdpEx_LogPrint(DEBUG, "RefreshFromSource: no bitmap in source DC %p", ctx->hSourceDC);
+		return false;
+	}
+
+	if (((uint32_t)source.bmWidth < ctx->bitmapWidth) || ((uint32_t)abs(source.bmHeight) < ctx->bitmapHeight)) {
+		MsRdpEx_LogPrint(DEBUG, "RefreshFromSource: source %dx%d smaller than frame %dx%d",
+			source.bmWidth, source.bmHeight, ctx->bitmapWidth, ctx->bitmapHeight);
+		return false;
+	}
+
+	if (!BitBlt(ctx->hShadowDC, 0, 0, ctx->bitmapWidth, ctx->bitmapHeight, ctx->hSourceDC, 0, 0, SRCCOPY)) {
+		MsRdpEx_LogPrint(DEBUG, "RefreshFromSource: BitBlt failed %d", GetLastError());
+		return false;
+	}
+
+	MsRdpEx_LogPrint(DEBUG, "RefreshFromSource: copied %dx%d from source %dx%d", ctx->bitmapWidth, ctx->bitmapHeight, source.bmWidth, source.bmHeight);
+	return true;
+}
+
 HDC MsRdpEx_OutputMirror_GetShadowDC(MsRdpEx_OutputMirror* ctx)
 {
 	return ctx->hShadowDC;

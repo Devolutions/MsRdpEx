@@ -37,6 +37,7 @@ EXPORTS
     MsRdpEx_Instance_SetOutputMirrorEnabled
     MsRdpEx_Instance_GetInputWindow
     MsRdpEx_OutputMirror_GetFrameVersion
+    MsRdpEx_OutputMirror_RefreshFromSource
     MsRdpEx_OutputMirrorCapture_Create
     MsRdpEx_OutputMirrorCapture_GetFrameVersion
     MsRdpEx_OutputMirrorCapture_GetShadowBitmap

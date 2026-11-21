@@ -12,6 +12,7 @@ extern "C" {
 typedef struct _MsRdpEx_OutputMirror MsRdpEx_OutputMirror;
 
 void MsRdpEx_OutputMirror_SetSourceDC(MsRdpEx_OutputMirror* ctx, HDC hSourceDC);
+bool MsRdpEx_OutputMirror_RefreshFromSource(MsRdpEx_OutputMirror* ctx);
 HDC MsRdpEx_OutputMirror_GetShadowDC(MsRdpEx_OutputMirror* ctx);
 
 void MsRdpEx_OutputMirror_SetFrameSize(MsRdpEx_OutputMirror* ctx, uint32_t frameWidth, uint32_t frameHeight);

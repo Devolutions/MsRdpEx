@@ -478,6 +478,8 @@ bool WINAPI MsRdpEx_CaptureBlt(
     {
         MsRdpEx_OutputMirror_Uninit(outputMirror);
         MsRdpEx_OutputMirror_SetSourceDC(outputMirror, hdcSrc);
+        MsRdpEx_LogPrint(DEBUG, "CaptureBlt: mirror %dx%d, source DC %p, blit %d,%d %dx%d from %d,%d",
+            bitmapWidth, bitmapHeight, hdcSrc, dstX, dstY, width, height, srcX, srcY);
         MsRdpEx_OutputMirror_SetFrameSize(outputMirror, bitmapWidth, bitmapHeight);
         if (!MsRdpEx_OutputMirror_Init(outputMirror))
         {
