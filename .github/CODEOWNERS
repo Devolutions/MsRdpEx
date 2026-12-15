@@ -4,3 +4,5 @@
 /.github/CODEOWNERS @devolutions/devops
 /.github/scripts/ @devolutions/devops
 /.github/dependabot.yml @devolutions/security-managers
+**/.claude/approvals.yml @devolutions/devops
+/.claude/classifiers/ @devolutions/devops
