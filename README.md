@@ -246,4 +246,4 @@ To build `ironrdpax.dll` from IronRDP and stage it in `dependencies\MsRdpEx\<arc
 .\scripts\ironrdpax.ps1 -Arch x64 -IronRdpPath ..\IronRDP # existing checkout
 ```
 
-The default `-GitRef` and the package workflow's `ironrdp-git-ref` input pin the same IronRDP master commit; update both together. The workflow resolves a branch name passed as `ironrdp-git-ref` to one commit for all architectures.
+The default `-GitRef` and the package workflow's `ironrdp-git-ref` input pin the same IronRDP master commit; update both together. The workflow resolves `ironrdp-git-ref` (a branch, tag or full commit SHA) to one commit, builds `ironrdpax.dll` in parallel with the native build, and caches it per architecture, IronRDP commit and `scripts\ironrdpax.ps1` content, so IronRDP is only rebuilt when one of those changes.
