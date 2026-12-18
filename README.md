@@ -213,7 +213,7 @@ Recording and output mirroring properties (set them before the first frame):
 | `RecordingPipeName` | `VT_BSTR` | Local named pipe that receives raw WebM per connection instead of files. |
 | `RecordingError` | `VT_I4` | Read-only HRESULT of an asynchronous recording failure, or 0. |
 
-Disable recording outputs before disabling `OutputMirrorEnabled`; disconnecting finalizes the recording. `ConnectToChildSession`, `IgnoreAuthenticationLevel` and `EnableHardwareMode=true` return `E_NOTIMPL`.
+Disable recording outputs before disabling `OutputMirrorEnabled`; disconnecting finalizes the recording. A failed output reads back as disabled: check `RecordingError`, set the failed output to false, and set a new `RecordingSessionId` before retrying disk capture. `ConnectToChildSession`, `IgnoreAuthenticationLevel` and `EnableHardwareMode=true` return `E_NOTIMPL`.
 
 ## Public ActiveX backends
 
