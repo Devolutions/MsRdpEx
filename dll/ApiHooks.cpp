@@ -1600,9 +1600,66 @@ void MsRdpEx_GlobalUninit()
 }
 
 static bool g_IsHooked = false;
+static bool g_IsLoaderHooked = false;
+
+bool MsRdpEx_AreHooksAttached()
+{
+    return g_IsHooked;
+}
 
 static HMODULE g_hNtDll = NULL;
 static HMODULE g_hKernelBase = NULL;
+
+// mstsc.exe (closed source) loads mstscax.dll itself: IronRDP only needs that load redirected to
+// MsRdpEx.dll, which then forwards to ironrdpax.dll. No ActiveX or window hooks are attached.
+LONG MsRdpEx_AttachLoaderHooks()
+{
+    LONG error;
+
+    if (g_IsHooked || g_IsLoaderHooked)
+    {
+        return NO_ERROR;
+    }
+
+    g_hKernelBase = GetModuleHandleW(L"KernelBase.dll");
+    MSRDPEX_GETPROCADDRESS(Real_LoadLibraryExW, Func_LoadLibraryExW, g_hKernelBase, "LoadLibraryExW");
+
+    DetourTransactionBegin();
+    DetourUpdateThread(GetCurrentThread());
+    MSRDPEX_DETOUR_ATTACH(Real_LoadLibraryW, Hook_LoadLibraryW);
+    MSRDPEX_DETOUR_ATTACH(Real_LoadLibraryExW, Hook_LoadLibraryExW);
+    error = DetourTransactionCommit();
+
+    if (error == NO_ERROR)
+    {
+        g_IsLoaderHooked = true;
+    }
+
+    return error;
+}
+
+LONG MsRdpEx_DetachLoaderHooks()
+{
+    LONG error;
+
+    if (!g_IsLoaderHooked)
+    {
+        return NO_ERROR;
+    }
+
+    DetourTransactionBegin();
+    DetourUpdateThread(GetCurrentThread());
+    MSRDPEX_DETOUR_DETACH(Real_LoadLibraryW, Hook_LoadLibraryW);
+    MSRDPEX_DETOUR_DETACH(Real_LoadLibraryExW, Hook_LoadLibraryExW);
+    error = DetourTransactionCommit();
+
+    if (error == NO_ERROR)
+    {
+        g_IsLoaderHooked = false;
+    }
+
+    return error;
+}
 
 LONG MsRdpEx_AttachHooks()
 {
@@ -1611,6 +1668,13 @@ LONG MsRdpEx_AttachHooks()
     if (g_IsHooked)
     {
         return NO_ERROR;
+    }
+
+    error = MsRdpEx_DetachLoaderHooks();
+
+    if (error != NO_ERROR)
+    {
+        return error;
     }
 
     g_hNtDll = GetModuleHandleW(L"ntdll.dll");

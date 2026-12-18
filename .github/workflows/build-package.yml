@@ -11,6 +11,10 @@ on:
           description: 'Detours git commit'
           default: '4b8c659'
           required: true
+      ironrdp-git-ref:
+          description: 'IronRDP git ref for ironrdpax.dll'
+          default: 'master'
+          required: true
       sign-nuget:
         description: 'Sign nuget package'
         required: true
@@ -37,6 +41,7 @@ jobs:
       package-env: ${{ steps.info.outputs.package-env }}
       package-version: ${{ steps.info.outputs.package-version }}
       detours-git-commit: ${{ steps.info.outputs.detours-git-commit }}
+      ironrdp-git-ref: ${{ steps.info.outputs.ironrdp-git-ref }}
       sign-nuget: ${{ steps.info.outputs.sign-nuget }}
       skip-publish: ${{ steps.info.outputs.skip-publish }}
       dry-run: ${{ steps.info.outputs.dry-run }}
@@ -84,9 +89,15 @@ jobs:
             $DetoursGitCommit = '4b8c659'
           }
 
+          $IronRdpGitRef = '${{ inputs.ironrdp-git-ref }}'
+          if ([string]::IsNullOrEmpty($IronRdpGitRef)) {
+            $IronRdpGitRef = 'master'
+          }
+
           echo "package-env=$PackageEnv" >> $Env:GITHUB_OUTPUT
           echo "package-version=$PackageVersion" >> $Env:GITHUB_OUTPUT
           echo "detours-git-commit=$DetoursGitCommit" >> $Env:GITHUB_OUTPUT
+          echo "ironrdp-git-ref=$IronRdpGitRef" >> $Env:GITHUB_OUTPUT
           echo "sign-nuget=$($SignNuget.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
           echo "skip-publish=$($SkipPublish.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
           echo "dry-run=$($DryRun.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
@@ -145,6 +156,17 @@ jobs:
           path: dependencies/detours
           key: detours-${{ matrix.arch }}-${{ needs.preflight.outputs.detours-git-commit }}
 
+      - name: Install NASM
+        if: matrix.arch != 'arm64'
+        shell: pwsh
+        run: choco install nasm -y --no-progress
+
+      - name: Build IronRDP ActiveX (${{matrix.arch}})
+        shell: pwsh
+        run: |
+          $GitRef = '${{ needs.preflight.outputs.ironrdp-git-ref }}'
+          .\scripts\ironrdpax.ps1 -Arch ${{matrix.arch}} -GitRef $GitRef
+
       - name: Build MsRdpEx (${{matrix.arch}})
         shell: pwsh
         run: |
@@ -154,7 +176,7 @@ jobs:
           $MsvcArch = @{"x86"="Win32";"x64"="x64";"arm64"="ARM64"}["${{matrix.arch}}"]
           cmake -G "Visual Studio 17 2022" -A $MsvcArch -DWITH_DOTNET=OFF -B $BuildDir
           cmake --build $BuildDir --config Release
-          New-Item -ItemType Directory -Path "dependencies/MsRdpEx/$Arch" | Out-Null
+          New-Item -ItemType Directory -Path "dependencies/MsRdpEx/$Arch" -Force | Out-Null
           @('MsRdpEx.dll','MsRdpEx.pdb','mstscex.exe','msrdcex.exe', 'vmconnectex.exe') | % {
             Copy-Item "$BuildDir/Release/$_" "dependencies/MsRdpEx/$Arch"
           }
@@ -299,25 +321,27 @@ jobs:
           }
 
           foreach ($Architecture in $ExpectedMachines.Keys) {
-            $NativeDll = Join-Path $ValidationDirectory "runtimes\win-$Architecture\native\MsRdpEx.dll"
-            if (-not (Test-Path $NativeDll)) {
-              throw "NuGet package is missing the win-$Architecture MsRdpEx.dll payload."
-            }
+            foreach ($NativeName in @('MsRdpEx.dll', 'ironrdpax.dll')) {
+              $NativeDll = Join-Path $ValidationDirectory "runtimes\win-$Architecture\native\$NativeName"
+              if (-not (Test-Path $NativeDll)) {
+                throw "NuGet package is missing the win-$Architecture $NativeName payload."
+              }
 
-            $Bytes = [System.IO.File]::ReadAllBytes($NativeDll)
-            if ($Bytes.Length -lt 0x40 -or $Bytes[0] -ne 0x4d -or $Bytes[1] -ne 0x5a) {
-              throw "NuGet native payload '$NativeDll' is not a PE file."
-            }
+              $Bytes = [System.IO.File]::ReadAllBytes($NativeDll)
+              if ($Bytes.Length -lt 0x40 -or $Bytes[0] -ne 0x4d -or $Bytes[1] -ne 0x5a) {
+                throw "NuGet native payload '$NativeDll' is not a PE file."
+              }
 
-            $PeOffset = [System.BitConverter]::ToInt32($Bytes, 0x3c)
-            if ($PeOffset -lt 0 -or $Bytes.Length -lt ($PeOffset + 6) -or
-                $Bytes[$PeOffset] -ne 0x50 -or $Bytes[$PeOffset + 1] -ne 0x45) {
-              throw "NuGet native payload '$NativeDll' has an invalid PE header."
-            }
+              $PeOffset = [System.BitConverter]::ToInt32($Bytes, 0x3c)
+              if ($PeOffset -lt 0 -or $Bytes.Length -lt ($PeOffset + 6) -or
+                  $Bytes[$PeOffset] -ne 0x50 -or $Bytes[$PeOffset + 1] -ne 0x45) {
+                throw "NuGet native payload '$NativeDll' has an invalid PE header."
+              }
 
-            $Machine = [System.BitConverter]::ToUInt16($Bytes, $PeOffset + 4)
-            if ($Machine -ne $ExpectedMachines[$Architecture]) {
-              throw "NuGet native payload '$NativeDll' has PE machine 0x$('{0:X4}' -f $Machine); expected 0x$('{0:X4}' -f $ExpectedMachines[$Architecture])."
+              $Machine = [System.BitConverter]::ToUInt16($Bytes, $PeOffset + 4)
+              if ($Machine -ne $ExpectedMachines[$Architecture]) {
+                throw "NuGet native payload '$NativeDll' has PE machine 0x$('{0:X4}' -f $Machine); expected 0x$('{0:X4}' -f $ExpectedMachines[$Architecture])."
+              }
             }
           }
 

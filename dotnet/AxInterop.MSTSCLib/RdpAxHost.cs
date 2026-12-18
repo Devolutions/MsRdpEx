@@ -152,12 +152,45 @@ namespace AxMSTSCLib {
                 return rdclientax;
             }
 
+            if (axName.Equals("ironrdp") || axName.Equals("ironrdpax"))
+            {
+                return RdpGetIronRdpAxDllPath();
+            }
+
             if (axName.EndsWith(".dll") && File.Exists(axName))
             {
                 return axName;
             }
 
             return mstscax;
+        }
+
+        // ironrdpax.dll ships in the Devolutions.MsRdpEx NuGet package beside MsRdpEx.dll.
+        public static string RdpGetIronRdpAxDllPath()
+        {
+            string axPath = Environment.GetEnvironmentVariable("MSRDPEX_IRONRDPAX_DLL");
+
+            if (!string.IsNullOrEmpty(axPath))
+            {
+                return axPath;
+            }
+
+            string baseDirectory = AppContext.BaseDirectory;
+            axPath = Path.Combine(baseDirectory, "ironrdpax.dll");
+
+            if (File.Exists(axPath))
+            {
+                return axPath;
+            }
+
+            string rid = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X86 => "win-x86",
+                Architecture.Arm64 => "win-arm64",
+                _ => "win-x64",
+            };
+
+            return Path.Combine(baseDirectory, "runtimes", rid, "native", "ironrdpax.dll");
         }
 
         public static object RdpGetClassObject(Guid clsid, string axName, string rdpExDll)
@@ -224,7 +257,8 @@ namespace MSTSCLib {
 
         /// <summary>
         /// Selects the RDP ActiveX DLL when <see cref="RdpExDll"/> is not specified.
-        /// Supported values include <c>mstsc</c> and <c>msrdc</c>.
+        /// Supported values include <c>mstsc</c>, <c>msrdc</c> and <c>ironrdp</c> (ironrdpax.dll),
+        /// or a path to an ActiveX DLL.
         /// </summary>
         public string AxName { get; init; } = "mstsc";
 

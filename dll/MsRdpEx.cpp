@@ -17,11 +17,34 @@
 static HMODULE g_hModule = NULL;
 
 static bool g_AxHookEnabled = true;
+static bool g_AxHooksDeferred = false;
 static bool g_IsOOBClient = false;
 static bool g_IsClientProcess = false;
+static bool g_IsIronRdpClient = false;
 
 MsRdpEx_mstscax g_mstscax = { 0 };
 MsRdpEx_rdclientax g_rdclientax = { 0 };
+MsRdpEx_ironrdpax g_ironrdpax = { 0 };
+
+static void MsRdpEx_EnsureAxHooksForMicrosoftAx();
+
+// ironrdpax.dll implements the MsRdpEx extensions natively, so its class factory is returned as-is:
+// no CMsRdpClient wrapper, no extended-settings interception and no API hooks.
+static HRESULT MsRdpEx_IronRdpAx_DllGetClassObject(const char* axPath, REFCLSID rclsid, REFIID riid, LPVOID* ppv,
+    const char* clsid, const char* iid)
+{
+    if (!MsRdpEx_ironrdpax_Load(&g_ironrdpax, axPath)) {
+        MsRdpEx_LogPrint(ERROR, "DllGetClassObject_ironrdpax(%s, %s): cannot load %s", clsid, iid, axPath);
+
+        if (ppv)
+            *ppv = NULL;
+
+        return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
+    }
+
+    MsRdpEx_LogPrint(DEBUG, "DllGetClassObject_ironrdpax(%s, %s)", clsid, iid);
+    return g_ironrdpax.DllGetClassObject(rclsid, riid, ppv);
+}
 
 HRESULT STDAPICALLTYPE DllCanUnloadNow()
 {
@@ -54,6 +77,10 @@ HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* p
             MsRdpEx_LogPrint(DEBUG, "DllGetClassObject_rdclientax(%s, %s)", clsid, iid);
             hr = MsRdpEx_AxDll_DllGetClassObject(g_rdclientax.DllGetClassObject, rclsid, riid, ppv);
         }
+        else if (g_IsIronRdpClient) {
+            MsRdpEx_LogPrint(DEBUG, "DllGetClassObject_ironrdpax(%s, %s)", clsid, iid);
+            hr = g_mstscax.DllGetClassObject ? g_mstscax.DllGetClassObject(rclsid, riid, ppv) : E_UNEXPECTED;
+        }
         else {
             MsRdpEx_LogPrint(DEBUG, "DllGetClassObject_mstscax(%s, %s)", clsid, iid);
             hr = MsRdpEx_AxDll_DllGetClassObject(g_mstscax.DllGetClassObject, rclsid, riid, ppv);
@@ -61,10 +88,16 @@ HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* p
     }
     else {
         char* axName = MsRdpEx_GetEnv("MSRDPEX_AXNAME");
+        char* ironRdpAxPath = MsRdpEx_GetIronRdpAxPath(axName);
 
         MsRdpEx_LogPrint(DEBUG, "DllGetClassObject axName: %s", axName ? axName : "");
 
-        if (MsRdpEx_StringIEquals(axName, "msrdc") || MsRdpEx_StringIEquals(axName, "rdclientax")) {
+        if (ironRdpAxPath) {
+            hr = MsRdpEx_IronRdpAx_DllGetClassObject(ironRdpAxPath, rclsid, riid, ppv, clsid, iid);
+        }
+        else if (MsRdpEx_StringIEquals(axName, "msrdc") || MsRdpEx_StringIEquals(axName, "rdclientax")) {
+            MsRdpEx_EnsureAxHooksForMicrosoftAx();
+
             if (MsRdpEx_rdclientax_Init(&g_rdclientax)) {
                 MsRdpEx_LogPrint(DEBUG, "DllGetClassObject_rdclientax(%s, %s)", clsid, iid);
                 hr = MsRdpEx_AxDll_DllGetClassObject(g_rdclientax.DllGetClassObject, rclsid, riid, ppv);
@@ -74,6 +107,8 @@ HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* p
             }
         }
         else { // mstsc, mstscax
+            MsRdpEx_EnsureAxHooksForMicrosoftAx();
+
             if (MsRdpEx_mstscax_Init(&g_mstscax)) {
                 MsRdpEx_LogPrint(DEBUG, "DllGetClassObject_mstscax(%s, %s)", clsid, iid);
                 hr = MsRdpEx_AxDll_DllGetClassObject(g_mstscax.DllGetClassObject, rclsid, riid, ppv);
@@ -83,6 +118,7 @@ HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* p
             }
         }
 
+        free(ironRdpAxPath);
         free(axName);
     }
 
@@ -796,6 +832,13 @@ void MsRdpEx_SetAxHookEnabled(bool axHookEnabled)
         return;
     }
 
+    if (axHookEnabled && g_AxHooksDeferred)
+    {
+        // Only IronRDP has been selected so far: attach when a Microsoft ActiveX is activated.
+        g_AxHookEnabled = true;
+        return;
+    }
+
     if (axHookEnabled)
     {
         err = MsRdpEx_AttachHooks();
@@ -812,6 +855,50 @@ void MsRdpEx_SetAxHookEnabled(bool axHookEnabled)
     }
 
     g_AxHookEnabled = axHookEnabled;
+}
+
+static void MsRdpEx_EnsureAxHooksForMicrosoftAx()
+{
+    if (!g_AxHooksDeferred)
+        return;
+
+    g_AxHooksDeferred = false;
+
+    if (!g_AxHookEnabled || MsRdpEx_AreHooksAttached())
+        return;
+
+    MsRdpEx_LogPrint(DEBUG, "Attaching deferred API hooks for a Microsoft RDP ActiveX");
+
+    LONG err = MsRdpEx_AttachHooks();
+
+    if (err != NO_ERROR)
+    {
+        MsRdpEx_LogPrint(ERROR, "Failed to attach deferred hooks: %ld", err);
+        g_AxHookEnabled = false;
+    }
+}
+
+static bool MsRdpEx_IsIronRdpAxSelected()
+{
+    char* axName = NULL;
+    char* axPath = NULL;
+
+    if (g_IsClientProcess)
+    {
+        if (!g_IsOOBClient)
+            axPath = MsRdpEx_GetIronRdpAxPath(NULL);
+    }
+    else
+    {
+        axName = MsRdpEx_GetEnv("MSRDPEX_AXNAME");
+        axPath = MsRdpEx_GetIronRdpAxPath(axName);
+    }
+
+    bool selected = (axPath != NULL);
+
+    free(axPath);
+    free(axName);
+    return selected;
 }
 
 void MsRdpEx_Load()
@@ -831,6 +918,11 @@ void MsRdpEx_Load()
     MsRdpEx_LogOpen();
     MsRdpEx_ProfilingInit();
 
+    // IronRDP implements the MsRdpEx features natively: don't hook the process for it.
+    // In mstsc.exe, only the mstscax.dll load is redirected (see MsRdpEx_AttachLoaderHooks).
+    g_AxHooksDeferred = MsRdpEx_IsIronRdpAxSelected();
+    g_IsIronRdpClient = g_IsClientProcess && !g_IsOOBClient && g_AxHooksDeferred;
+
     if (g_IsClientProcess) {
         if (g_IsOOBClient) {
             MsRdpEx_rdclientax_Init(&g_rdclientax);
@@ -840,7 +932,20 @@ void MsRdpEx_Load()
         }
     }
 
-    MsRdpEx_SetAxHookEnabled(axHookEnabled);
+    if (g_AxHooksDeferred) {
+        MsRdpEx_LogPrint(DEBUG, "IronRDP ActiveX selected: Microsoft ActiveX API hooks are not attached");
+        g_AxHookEnabled = axHookEnabled;
+
+        if (g_IsIronRdpClient && axHookEnabled) {
+            LONG err = MsRdpEx_AttachLoaderHooks();
+
+            if (err != NO_ERROR)
+                MsRdpEx_LogPrint(ERROR, "Failed to attach mstscax.dll loader hooks: %ld", err);
+        }
+    }
+    else {
+        MsRdpEx_SetAxHookEnabled(axHookEnabled);
+    }
 
     g_IsLoaded = true;
 }
@@ -851,12 +956,16 @@ void MsRdpEx_Unload()
         return;
 
     MsRdpEx_DetachHooks();
+    MsRdpEx_DetachLoaderHooks();
 
     MsRdpEx_mstscax_Uninit(&g_mstscax);
     MsRdpEx_rdclientax_Uninit(&g_rdclientax);
+    MsRdpEx_ironrdpax_Uninit(&g_ironrdpax);
 
     MsRdpEx_LogClose();
 
+    g_AxHooksDeferred = false;
+    g_IsIronRdpClient = false;
     g_IsLoaded = false;
 }
 

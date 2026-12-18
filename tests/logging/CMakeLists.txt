@@ -110,3 +110,23 @@ foreach(scenario focus-presses focus-releases ordinary-keys repeated-focus)
         COMMAND MsRdpEx_InputFocusTest "$<TARGET_FILE:MsRdpEx_Dll>" ${scenario})
     set_tests_properties(input.${scenario} PROPERTIES TIMEOUT 45)
 endforeach()
+
+# IronRDP backend: ironrdpax.dll activation is forwarded without wrappers or API hooks.
+foreach(fixture ironrdpax fakemstscax)
+    add_library(MsRdpEx_FakeAx_${fixture} SHARED FakeAxFixture.cpp FakeAxFixture.def)
+    set_target_properties(MsRdpEx_FakeAx_${fixture} PROPERTIES
+        OUTPUT_NAME ${fixture}
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-fixtures/${fixture}")
+    target_compile_options(MsRdpEx_FakeAx_${fixture} PRIVATE /W4)
+endforeach()
+add_executable(MsRdpEx_IronRdpAxBackendTest IronRdpAxBackendTest.cpp)
+target_compile_features(MsRdpEx_IronRdpAxBackendTest PRIVATE cxx_std_17)
+target_compile_options(MsRdpEx_IronRdpAxBackendTest PRIVATE /W4 /EHsc)
+target_link_libraries(MsRdpEx_IronRdpAxBackendTest PRIVATE user32.lib)
+add_dependencies(MsRdpEx_IronRdpAxBackendTest MsRdpEx_Dll MsRdpEx_FakeAx_ironrdpax MsRdpEx_FakeAx_fakemstscax)
+foreach(scenario axname mstscax-dll default-path hooks-disabled microsoft-default mstsc-client)
+    add_test(NAME ironrdpax.${scenario}
+        COMMAND MsRdpEx_IronRdpAxBackendTest "$<TARGET_FILE:MsRdpEx_Dll>"
+            "$<TARGET_FILE:MsRdpEx_FakeAx_ironrdpax>" "$<TARGET_FILE:MsRdpEx_FakeAx_fakemstscax>" ${scenario})
+    set_tests_properties(ironrdpax.${scenario} PROPERTIES TIMEOUT 45)
+endforeach()
