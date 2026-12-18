@@ -210,7 +210,7 @@ Recording and output mirroring properties (set them before the first frame):
 | `VideoRecordingFrameRate` | `VT_I4` | 0 to 30 (default 0). |
 | `RecordingPath` | `VT_BSTR` | Absolute directory; empty uses `%LocalAppData%\MsRdpEx\recordings`. Output is `<path>\<session id>\recording-N.webm` and `recording.json`. |
 | `RecordingSessionId` | `VT_BSTR` | Recording GUID; empty uses the session ID. |
-| `RecordingPipeName` | `VT_BSTR` | Local named pipe that receives raw WebM per connection instead of files. |
+| `RecordingPipeName` | `VT_BSTR` | Local named pipe that receives raw WebM per connection instead of files. A reader that blocks a write for 2 seconds stops the output with `HRESULT_FROM_WIN32(ERROR_TIMEOUT)` in `RecordingError`. |
 | `RecordingError` | `VT_I4` | Read-only HRESULT of an asynchronous recording failure, or 0. |
 
 Disable recording outputs before disabling `OutputMirrorEnabled`; disconnecting finalizes the recording. A failed output reads back as disabled: check `RecordingError`, set the failed output to false, and set a new `RecordingSessionId` before retrying disk capture. `ConnectToChildSession`, `IgnoreAuthenticationLevel` and `EnableHardwareMode=true` return `E_NOTIMPL`.
