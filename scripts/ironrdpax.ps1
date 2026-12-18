@@ -32,7 +32,7 @@ param(
     [Parameter(ParameterSetName = 'Clone')]
     [string] $GitRepo = 'https://github.com/Devolutions/IronRDP',
     [Parameter(ParameterSetName = 'Clone')]
-    [string] $GitRef = 'ddb7e08a9618b97ab635c394ba1ce1416a28f2bf', # Devolutions/IronRDP#2872
+    [string] $GitRef = 'c65d0d8d624ce5c22d95cd0a8899acff0eef92d2', # Devolutions/IronRDP#2872
     [Parameter(ParameterSetName = 'Checkout', Mandatory = $true)]
     [string] $IronRdpPath,
     [Parameter(ParameterSetName = 'Clone')]

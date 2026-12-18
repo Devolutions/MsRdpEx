@@ -13,7 +13,7 @@ on:
           required: true
       ironrdp-git-ref:
           description: 'IronRDP git ref for ironrdpax.dll'
-          default: 'ddb7e08a9618b97ab635c394ba1ce1416a28f2bf'
+          default: 'c65d0d8d624ce5c22d95cd0a8899acff0eef92d2'
           required: true
       sign-nuget:
         description: 'Sign nuget package'
@@ -91,7 +91,7 @@ jobs:
 
           $IronRdpGitRef = '${{ inputs.ironrdp-git-ref }}'
           if ([string]::IsNullOrEmpty($IronRdpGitRef)) {
-            $IronRdpGitRef = 'ddb7e08a9618b97ab635c394ba1ce1416a28f2bf'
+            $IronRdpGitRef = 'c65d0d8d624ce5c22d95cd0a8899acff0eef92d2'
           }
 
           echo "package-env=$PackageEnv" >> $Env:GITHUB_OUTPUT
