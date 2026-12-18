@@ -9,10 +9,12 @@ MsRdpEx extensions (extended settings, IMsRdpExInstance, session recording) nati
 without API hooks. The staged DLLs are packed into the Devolutions.MsRdpEx NuGet package beside MsRdpEx.dll
 (runtimes/win-<arch>/native/ironrdpax.dll).
 
-By default, IronRDP is cloned into dependencies/sources/IronRDP and checked out at -GitRef. Use -IronRdpPath
+By default, IronRDP is cloned into dependencies/sources/IronRDP and checked out at -GitRef, which pins the
+IronRDP commit that implements the MsRdpEx extensions. Use -IronRdpPath
 to build an existing checkout as-is, or -IronRdpAxDirectory to stage prebuilt DLLs from a
 runtimes/win-<arch>/native/ironrdpax.dll layout. Building requires Rust (rustup), CMake, MSVC and, for
-x86/x64, NASM.
+x86/x64, NASM. Cargo builds into <IronRDP>\target; pass a short -CargoTargetDir when that path is too long
+for MSVC (MAX_PATH).
 
 .EXAMPLE
 .\scripts\ironrdpax.ps1 -Arch x64
@@ -30,9 +32,12 @@ param(
     [Parameter(ParameterSetName = 'Clone')]
     [string] $GitRepo = 'https://github.com/Devolutions/IronRDP',
     [Parameter(ParameterSetName = 'Clone')]
-    [string] $GitRef = 'master',
+    [string] $GitRef = 'ddb7e08a9618b97ab635c394ba1ce1416a28f2bf', # Devolutions/IronRDP#2872
     [Parameter(ParameterSetName = 'Checkout', Mandatory = $true)]
     [string] $IronRdpPath,
+    [Parameter(ParameterSetName = 'Clone')]
+    [Parameter(ParameterSetName = 'Checkout')]
+    [string] $CargoTargetDir,
     [Parameter(ParameterSetName = 'Prebuilt', Mandatory = $true)]
     [string] $IronRdpAxDirectory
 )
@@ -73,8 +78,13 @@ function Assert-PeMachine([string] $Path, [string] $TargetArch) {
     }
 }
 
-function Build-IronRdpAx([string] $SourceDir, [string[]] $TargetArchs, [string] $OutputDir) {
-    $BuildScript = Join-Path $SourceDir 'crates\ironrdp-activex\build-runtimes.ps1'
+function Build-IronRdpAx([string] $SourceDir, [string[]] $TargetArchs, [string] $OutputDir, [string] $TargetDir) {
+    # MSVC cannot open the Opus CMake probe's deepest file (~151 characters below the target directory)
+    # past MAX_PATH, so fail early with a clear message instead of deep inside the build.
+    if (($TargetDir.Length + 151) -ge 260) {
+        throw "Cargo target directory '$TargetDir' is too long for MSVC (MAX_PATH). Pass a shorter -CargoTargetDir."
+    }
+
     $OriginalPath = $Env:PATH
     $OriginalTracking = $Env:TrackFileAccess
 
@@ -85,25 +95,17 @@ function Build-IronRdpAx([string] $SourceDir, [string[]] $TargetArchs, [string] 
         # MSBuild's file tracker fails on CMake probe paths longer than MAX_PATH.
         $Env:TrackFileAccess = 'false'
 
-        foreach ($TargetArch in $TargetArchs) {
-            Invoke-Native "rustup target add $($RustTargets[$TargetArch])" { & rustup target add $RustTargets[$TargetArch] }
-        }
-
-        if (Test-Path -LiteralPath $BuildScript) {
-            & $BuildScript -RuntimeIdentifier ($TargetArchs | ForEach-Object { $Rids[$_] }) -OutputDirectory $OutputDir | Out-Host
-            return
-        }
-
-        # Older IronRDP revisions have no build-runtimes.ps1: build the crate directly.
+        # Same build as crates/ironrdp-activex/build-runtimes.ps1, with a configurable target directory.
         foreach ($TargetArch in $TargetArchs) {
             $Target = $RustTargets[$TargetArch]
+            Invoke-Native "rustup target add $Target" { & rustup target add $Target }
             Invoke-Native "cargo build ($Target)" {
-                & cargo build --locked --release -p ironrdp-activex --lib --target $Target
+                & cargo build --locked --release -p ironrdp-activex --lib --target $Target --target-dir $TargetDir
             }
 
             $NativeDir = Join-Path $OutputDir "runtimes\$($Rids[$TargetArch])\native"
             New-Item -ItemType Directory -Path $NativeDir -Force | Out-Null
-            Copy-Item -LiteralPath "target\$Target\release\ironrdpax.dll" -Destination $NativeDir -Force
+            Copy-Item -LiteralPath (Join-Path $TargetDir "$Target\release\ironrdpax.dll") -Destination $NativeDir -Force
         }
     } finally {
         $Env:TrackFileAccess = $OriginalTracking
@@ -136,7 +138,8 @@ switch ($PSCmdlet.ParameterSetName) {
         }
 
         $RuntimesRoot = Join-Path $RepoRoot 'dependencies\sources\ironrdpax'
-        Build-IronRdpAx -SourceDir $SourceDir -TargetArchs $Arch -OutputDir $RuntimesRoot
+        $TargetDir = if ($CargoTargetDir) { Resolve-FullPath $CargoTargetDir } else { Join-Path $SourceDir 'target' }
+        Build-IronRdpAx -SourceDir $SourceDir -TargetArchs $Arch -OutputDir $RuntimesRoot -TargetDir $TargetDir
     }
 }
 
