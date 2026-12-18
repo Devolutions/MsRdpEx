@@ -13,7 +13,7 @@ on:
           required: true
       ironrdp-git-ref:
           description: 'IronRDP git ref for ironrdpax.dll'
-          default: 'c65d0d8d624ce5c22d95cd0a8899acff0eef92d2'
+          default: 'master'
           required: true
       sign-nuget:
         description: 'Sign nuget package'
@@ -91,7 +91,16 @@ jobs:
 
           $IronRdpGitRef = '${{ inputs.ironrdp-git-ref }}'
           if ([string]::IsNullOrEmpty($IronRdpGitRef)) {
-            $IronRdpGitRef = 'c65d0d8d624ce5c22d95cd0a8899acff0eef92d2'
+            $IronRdpGitRef = 'master'
+          }
+
+          # Resolve a branch once so that every architecture builds the same IronRDP commit
+          $IronRdpBranch = git ls-remote https://github.com/Devolutions/IronRDP "refs/heads/$IronRdpGitRef"
+          if ($LASTEXITCODE -ne 0) {
+            throw "git ls-remote failed with exit code $LASTEXITCODE"
+          }
+          if ($IronRdpBranch) {
+            $IronRdpGitRef = (-split $IronRdpBranch)[0]
           }
 
           echo "package-env=$PackageEnv" >> $Env:GITHUB_OUTPUT
@@ -103,6 +112,7 @@ jobs:
           echo "dry-run=$($DryRun.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
 
           echo "::notice::Version: $PackageVersion"
+          echo "::notice::IronRDP: $IronRdpGitRef"
           echo "::notice::DryRun: $DryRun"
 
   build-native:
