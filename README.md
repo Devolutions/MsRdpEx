@@ -241,9 +241,9 @@ You should now have mstscex.exe and MsRdpEx.dll.
 To build `ironrdpax.dll` from IronRDP and stage it in `dependencies\MsRdpEx\<arch>` for the NuGet package (requires Rust, CMake, MSVC and, for x86/x64, NASM):
 
 ```powershell
-.\scripts\ironrdpax.ps1 -Arch x64                        # clone Devolutions/IronRDP master
-.\scripts\ironrdpax.ps1 -Arch x64 -GitRef <ref>          # clone another IronRDP branch, tag or commit SHA
+.\scripts\ironrdpax.ps1 -Arch x64                        # clone Devolutions/IronRDP at the pinned master commit
+.\scripts\ironrdpax.ps1 -Arch x64 -GitRef master         # clone another IronRDP branch, tag or commit SHA
 .\scripts\ironrdpax.ps1 -Arch x64 -IronRdpPath ..\IronRDP # existing checkout
 ```
 
-The package workflow builds IronRDP master by default (`ironrdp-git-ref` input) and resolves the branch to one commit for all architectures.
+The default `-GitRef` and the package workflow's `ironrdp-git-ref` input pin the same IronRDP master commit; update both together. The workflow resolves a branch name passed as `ironrdp-git-ref` to one commit for all architectures.

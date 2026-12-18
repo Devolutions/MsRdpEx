@@ -9,8 +9,8 @@ MsRdpEx extensions (extended settings, IMsRdpExInstance, session recording) nati
 without API hooks. The staged DLLs are packed into the Devolutions.MsRdpEx NuGet package beside MsRdpEx.dll
 (runtimes/win-<arch>/native/ironrdpax.dll).
 
-By default, IronRDP master is cloned into dependencies/sources/IronRDP; pass -GitRef to build another branch,
-tag or full commit SHA. Use -IronRdpPath
+By default, IronRDP is cloned into dependencies/sources/IronRDP and checked out at a pinned master commit;
+pass -GitRef to build another branch, tag or full commit SHA. Use -IronRdpPath
 to build an existing checkout as-is, or -IronRdpAxDirectory to stage prebuilt DLLs from a
 runtimes/win-<arch>/native/ironrdpax.dll layout. Building requires Rust (rustup), CMake, MSVC and, for
 x86/x64, NASM. Cargo builds into <IronRDP>\target; pass a short -CargoTargetDir when that path is too long
@@ -32,7 +32,7 @@ param(
     [Parameter(ParameterSetName = 'Clone')]
     [string] $GitRepo = 'https://github.com/Devolutions/IronRDP',
     [Parameter(ParameterSetName = 'Clone')]
-    [string] $GitRef = 'master',
+    [string] $GitRef = '064c8e2c36d6a01a345b34b84cf8f654356105e4', # IronRDP master
     [Parameter(ParameterSetName = 'Checkout', Mandatory = $true)]
     [string] $IronRdpPath,
     [Parameter(ParameterSetName = 'Clone')]

@@ -13,7 +13,7 @@ on:
           required: true
       ironrdp-git-ref:
           description: 'IronRDP git ref for ironrdpax.dll'
-          default: 'master'
+          default: '064c8e2c36d6a01a345b34b84cf8f654356105e4'
           required: true
       sign-nuget:
         description: 'Sign nuget package'
@@ -91,7 +91,7 @@ jobs:
 
           $IronRdpGitRef = '${{ inputs.ironrdp-git-ref }}'
           if ([string]::IsNullOrEmpty($IronRdpGitRef)) {
-            $IronRdpGitRef = 'master'
+            $IronRdpGitRef = '064c8e2c36d6a01a345b34b84cf8f654356105e4'
           }
 
           # Resolve a branch once so that every architecture builds the same IronRDP commit
