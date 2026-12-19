@@ -48,11 +48,12 @@ add_library(MsRdpEx_GatewayShutdownTestDll SHARED ${gateway_shutdown_absolute_so
 target_include_directories(MsRdpEx_GatewayShutdownTestDll PRIVATE "${PROJECT_SOURCE_DIR}/dll")
 target_link_libraries(MsRdpEx_GatewayShutdownTestDll PRIVATE ${gateway_shutdown_libraries})
 target_compile_options(MsRdpEx_GatewayShutdownTestDll PRIVATE /W4)
+target_compile_definitions(MsRdpEx_GatewayShutdownTestDll PRIVATE MSRDPEX_TESTING)
 add_executable(MsRdpEx_GatewayShutdownTest GatewayShutdownTest.cpp)
 target_compile_features(MsRdpEx_GatewayShutdownTest PRIVATE cxx_std_17)
 target_compile_options(MsRdpEx_GatewayShutdownTest PRIVATE /W4 /EHsc)
 add_dependencies(MsRdpEx_GatewayShutdownTest MsRdpEx_GatewayShutdownTestDll)
-foreach(mode exit unload exit-held-lock)
+foreach(mode exit unload exit-held-lock exit-ironrdpax-held-lock)
     add_test(NAME logging.gateway-shutdown.${mode}
         COMMAND MsRdpEx_GatewayShutdownTest "$<TARGET_FILE:MsRdpEx_GatewayShutdownTestDll>" ${mode})
     set_tests_properties(logging.gateway-shutdown.${mode} PROPERTIES TIMEOUT 45)
@@ -124,7 +125,7 @@ target_compile_features(MsRdpEx_IronRdpAxBackendTest PRIVATE cxx_std_17)
 target_compile_options(MsRdpEx_IronRdpAxBackendTest PRIVATE /W4 /EHsc)
 target_link_libraries(MsRdpEx_IronRdpAxBackendTest PRIVATE user32.lib)
 add_dependencies(MsRdpEx_IronRdpAxBackendTest MsRdpEx_Dll MsRdpEx_FakeAx_ironrdpax MsRdpEx_FakeAx_fakemstscax)
-foreach(scenario axname mstscax-dll default-path hooks-disabled microsoft-default mstsc-client)
+foreach(scenario axname mstscax-dll default-path hooks-disabled microsoft-default mstsc-client mstsc-client-toggle)
     add_test(NAME ironrdpax.${scenario}
         COMMAND MsRdpEx_IronRdpAxBackendTest "$<TARGET_FILE:MsRdpEx_Dll>"
             "$<TARGET_FILE:MsRdpEx_FakeAx_ironrdpax>" "$<TARGET_FILE:MsRdpEx_FakeAx_fakemstscax>" ${scenario})

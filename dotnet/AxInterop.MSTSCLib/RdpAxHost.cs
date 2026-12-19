@@ -175,6 +175,21 @@ namespace AxMSTSCLib {
                 return axPath;
             }
 
+            string nativeSearchDirectories = AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string;
+            if (!string.IsNullOrEmpty(nativeSearchDirectories))
+            {
+                foreach (string directory in nativeSearchDirectories.Split(
+                    new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    axPath = Path.Combine(directory, "ironrdpax.dll");
+
+                    if (File.Exists(axPath))
+                    {
+                        return axPath;
+                    }
+                }
+            }
+
             string baseDirectory = AppContext.BaseDirectory;
             axPath = Path.Combine(baseDirectory, "ironrdpax.dll");
 

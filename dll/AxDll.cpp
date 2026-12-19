@@ -221,6 +221,13 @@ char* CDECL MsRdpEx_GetIronRdpAxPath(const char* axName)
 
 static SRWLOCK g_IronRdpAxLock = SRWLOCK_INIT;
 
+#ifdef MSRDPEX_TESTING
+extern "C" __declspec(dllexport) void CDECL MsRdpEx_TestAcquireIronRdpAxLock()
+{
+    AcquireSRWLockExclusive(&g_IronRdpAxLock);
+}
+#endif
+
 bool CDECL MsRdpEx_ironrdpax_Load(MsRdpEx_ironrdpax* dll, const char* filename)
 {
     bool success = false;

@@ -97,6 +97,39 @@ namespace MsRdpEx.Tests
         }
 
         [Fact]
+        public void IronRdpAxHostPathsSearchRuntimeNativeDirectoriesBeforeApplicationFallback()
+        {
+            const string searchDirectoriesKey = "NATIVE_DLL_SEARCH_DIRECTORIES";
+            string? previousSearchDirectories = AppContext.GetData(searchDirectoriesKey) as string;
+            string? previousOverride = Environment.GetEnvironmentVariable("MSRDPEX_IRONRDPAX_DLL");
+            string tempDirectory = Path.Combine(Path.GetTempPath(), $"MsRdpEx-IronRdpAx-{Guid.NewGuid():N}");
+            string nativeDirectory = Path.Combine(tempDirectory, "native");
+            string expectedPath = Path.Combine(nativeDirectory, "ironrdpax.dll");
+
+            Directory.CreateDirectory(nativeDirectory);
+
+            try
+            {
+                File.WriteAllBytes(expectedPath, []);
+                Environment.SetEnvironmentVariable("MSRDPEX_IRONRDPAX_DLL", null);
+                AppContext.SetData(searchDirectoriesKey, Path.Combine(tempDirectory, "missing") +
+                    Path.PathSeparator + nativeDirectory);
+
+                Assert.Equal(expectedPath, AxMSTSCLib.AxHostEx.RdpGetIronRdpAxDllPath());
+
+                var hostType = typeof(GeneratedWinFormsHost::MsRdpEx.WinForms.GeneratedRdpClientHost);
+                var getPath = hostType.GetMethod("GetIronRdpAxLibraryPath", BindingFlags.NonPublic | BindingFlags.Static)!;
+                Assert.Equal(expectedPath, getPath.Invoke(null, null));
+            }
+            finally
+            {
+                AppContext.SetData(searchDirectoriesKey, previousSearchDirectories);
+                Environment.SetEnvironmentVariable("MSRDPEX_IRONRDPAX_DLL", previousOverride);
+                Directory.Delete(tempDirectory, recursive: true);
+            }
+        }
+
+        [Fact]
         public void GeneratedWinFormsInteropForwardsCanonicalGeneratedTypes()
         {
             var forwardedTypes = typeof(AxMSTSCLib.AxHostEx).Assembly.GetForwardedTypes().ToHashSet();

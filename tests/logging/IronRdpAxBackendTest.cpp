@@ -70,6 +70,27 @@ static void SetEnv(const wchar_t* name, const wchar_t* value)
     Check(SetEnvironmentVariableW(name, value) != FALSE, "Could not set an environment variable");
 }
 
+static void SetHooksEnabled(HMODULE msRdpEx, bool enabled)
+{
+    using Create = HRESULT(CDECL*)(REFIID, void**);
+    auto create = reinterpret_cast<Create>(GetProcAddress(msRdpEx, "MsRdpEx_CreateInstance"));
+    Check(create != NULL, "MsRdpEx_CreateInstance missing");
+
+    IMsRdpExCoreApi* coreApi = NULL;
+    Check(SUCCEEDED(create(__uuidof(IMsRdpExCoreApi), (void**)&coreApi)), "Core API failed");
+    coreApi->SetAxHookEnabled(enabled);
+    coreApi->Release();
+}
+
+static void ExpectLoaderRedirection(HMODULE msRdpEx, const wchar_t* mstscAxPath, bool redirected)
+{
+    HMODULE loaded = LoadLibraryW(mstscAxPath);
+    Check(loaded != NULL, "Could not load the mstscax.dll test fixture");
+    Check((loaded == msRdpEx) == redirected,
+        redirected ? "IronRDP loader redirection was not enabled" : "IronRDP loader redirection was not disabled");
+    FreeLibrary(loaded);
+}
+
 static void ExpectIronRdpActivation(HMODULE msRdpEx, const wchar_t* ironRdpAxPath)
 {
     Check(!IsInputClassHooked(), "MsRdpEx attached API hooks for the IronRDP backend");
@@ -136,19 +157,26 @@ int wmain(int argc, wchar_t** argv)
             ironRdpAxPath = (tempDir / L"ironrdpax.dll").wstring();
             SetEnv(L"MSRDPEX_AXNAME", L"ironrdpax");
         }
-        else if (scenario == L"mstsc-client")
+        else if (scenario == L"mstsc-client" || scenario == L"mstsc-client-toggle")
         {
             // mstscex: MsRdpEx detects the client process by its mstsc.exe file name.
             tempDir = std::filesystem::temp_directory_path() /
                 (L"MsRdpEx-IronRdpAx-mstsc-" + std::to_wstring(GetCurrentProcessId()));
             std::filesystem::create_directories(tempDir);
+            if (scenario == L"mstsc-client-toggle")
+            {
+                std::filesystem::copy_file(mstscAxPath, tempDir / L"mstscax.dll",
+                    std::filesystem::copy_options::overwrite_existing);
+                mstscAxPath = (tempDir / L"mstscax.dll").wstring();
+            }
             wchar_t selfPath[MAX_PATH] = {};
             Check(GetModuleFileNameW(NULL, selfPath, MAX_PATH) != 0, "Could not get the test path");
             std::filesystem::path clientPath = tempDir / L"mstsc.exe";
             std::filesystem::copy_file(selfPath, clientPath, std::filesystem::copy_options::overwrite_existing);
 
             std::wstring commandLine = L"\"" + clientPath.wstring() + L"\" \"" + msRdpExPath + L"\" \"" +
-                ironRdpAxPath + L"\" \"" + mstscAxPath + L"\" mstsc-client-run";
+                ironRdpAxPath + L"\" \"" + mstscAxPath + L"\" " +
+                (scenario == L"mstsc-client-toggle" ? L"mstsc-client-toggle-run" : L"mstsc-client-run");
             STARTUPINFOW startupInfo = { sizeof(startupInfo) };
             PROCESS_INFORMATION processInfo = {};
             Check(CreateProcessW(clientPath.c_str(), commandLine.data(), NULL, NULL, FALSE, 0, NULL, NULL,
@@ -167,6 +195,11 @@ int wmain(int argc, wchar_t** argv)
         }
         else if (scenario == L"mstsc-client-run")
         {
+            SetEnv(L"MSRDPEX_MSTSCAX_DLL", ironRdpAxPath.c_str());
+        }
+        else if (scenario == L"mstsc-client-toggle-run")
+        {
+            SetEnv(L"MSRDPEX_HOOK_ENABLED", L"0");
             SetEnv(L"MSRDPEX_MSTSCAX_DLL", ironRdpAxPath.c_str());
         }
         else if (scenario != L"microsoft-default")
@@ -201,14 +234,18 @@ int wmain(int argc, wchar_t** argv)
             }
             else if (scenario == L"hooks-disabled")
             {
-                using Create = HRESULT(CDECL*)(REFIID, void**);
-                auto create = reinterpret_cast<Create>(GetProcAddress(msRdpEx, "MsRdpEx_CreateInstance"));
-                Check(create != NULL, "MsRdpEx_CreateInstance missing");
-                IMsRdpExCoreApi* coreApi = NULL;
-                Check(SUCCEEDED(create(__uuidof(IMsRdpExCoreApi), (void**)&coreApi)), "Core API failed");
-                coreApi->SetAxHookEnabled(false);
+                SetHooksEnabled(msRdpEx, false);
                 ExpectMicrosoftActivation(msRdpEx, mstscAxPath.c_str(), false);
-                coreApi->Release();
+            }
+            else if (scenario == L"mstsc-client-toggle-run")
+            {
+                ExpectLoaderRedirection(msRdpEx, mstscAxPath.c_str(), false);
+                SetHooksEnabled(msRdpEx, true);
+                ExpectLoaderRedirection(msRdpEx, mstscAxPath.c_str(), true);
+                SetHooksEnabled(msRdpEx, false);
+                ExpectLoaderRedirection(msRdpEx, mstscAxPath.c_str(), false);
+                SetHooksEnabled(msRdpEx, true);
+                ExpectLoaderRedirection(msRdpEx, mstscAxPath.c_str(), true);
             }
         }
 

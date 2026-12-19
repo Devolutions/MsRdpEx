@@ -150,6 +150,18 @@ public sealed partial class GeneratedRdpClientHost : AxHost
         if (!string.IsNullOrEmpty(overridePath))
             return overridePath;
 
+        string? nativeSearchDirectories = AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string;
+        if (!string.IsNullOrEmpty(nativeSearchDirectories))
+        {
+            foreach (string directory in nativeSearchDirectories.Split(
+                new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string path = Path.Combine(directory, "ironrdpax.dll");
+                if (File.Exists(path))
+                    return path;
+            }
+        }
+
         string localPath = Path.Combine(AppContext.BaseDirectory, "ironrdpax.dll");
         if (File.Exists(localPath))
             return localPath;

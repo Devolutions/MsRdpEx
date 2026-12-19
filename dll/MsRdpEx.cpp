@@ -21,6 +21,7 @@ static bool g_AxHooksDeferred = false;
 static bool g_IsOOBClient = false;
 static bool g_IsClientProcess = false;
 static bool g_IsIronRdpClient = false;
+static SRWLOCK g_AxHooksLock = SRWLOCK_INIT;
 
 MsRdpEx_mstscax g_mstscax = { 0 };
 MsRdpEx_rdclientax g_rdclientax = { 0 };
@@ -820,22 +821,36 @@ static bool g_IsLoaded = false;
 
 bool MsRdpEx_GetAxHookEnabled()
 {
-    return g_AxHookEnabled;
+    AcquireSRWLockShared(&g_AxHooksLock);
+    bool axHookEnabled = g_AxHookEnabled;
+    ReleaseSRWLockShared(&g_AxHooksLock);
+    return axHookEnabled;
 }
 
 void MsRdpEx_SetAxHookEnabled(bool axHookEnabled)
 {
     LONG err = NO_ERROR;
 
+    AcquireSRWLockExclusive(&g_AxHooksLock);
+
     if (g_IsLoaded && (axHookEnabled == g_AxHookEnabled))
     {
+        ReleaseSRWLockExclusive(&g_AxHooksLock);
         return;
     }
 
-    if (axHookEnabled && g_AxHooksDeferred)
+    if (g_AxHooksDeferred)
     {
-        // Only IronRDP has been selected so far: attach when a Microsoft ActiveX is activated.
-        g_AxHookEnabled = true;
+        // mstsc.exe only needs loader redirection for IronRDP; it does not need the full API hooks.
+        if (g_IsIronRdpClient)
+            err = axHookEnabled ? MsRdpEx_AttachLoaderHooks() : MsRdpEx_DetachLoaderHooks();
+
+        if (err == NO_ERROR)
+            g_AxHookEnabled = axHookEnabled;
+        else
+            MsRdpEx_LogPrint(ERROR, "Failed to change hook state: %ld", err);
+
+        ReleaseSRWLockExclusive(&g_AxHooksLock);
         return;
     }
 
@@ -851,31 +866,43 @@ void MsRdpEx_SetAxHookEnabled(bool axHookEnabled)
     if (err != NO_ERROR)
     {
         MsRdpEx_LogPrint(ERROR, "Failed to change hook state: %ld", err);
+        ReleaseSRWLockExclusive(&g_AxHooksLock);
         return;
     }
 
     g_AxHookEnabled = axHookEnabled;
+    ReleaseSRWLockExclusive(&g_AxHooksLock);
 }
 
 static void MsRdpEx_EnsureAxHooksForMicrosoftAx()
 {
-    if (!g_AxHooksDeferred)
-        return;
+    AcquireSRWLockExclusive(&g_AxHooksLock);
 
-    g_AxHooksDeferred = false;
+    if (!g_AxHooksDeferred)
+    {
+        ReleaseSRWLockExclusive(&g_AxHooksLock);
+        return;
+    }
 
     if (!g_AxHookEnabled || MsRdpEx_AreHooksAttached())
+    {
+        g_AxHooksDeferred = false;
+        ReleaseSRWLockExclusive(&g_AxHooksLock);
         return;
+    }
 
     MsRdpEx_LogPrint(DEBUG, "Attaching deferred API hooks for a Microsoft RDP ActiveX");
 
     LONG err = MsRdpEx_AttachHooks();
+    g_AxHooksDeferred = false;
 
     if (err != NO_ERROR)
     {
         MsRdpEx_LogPrint(ERROR, "Failed to attach deferred hooks: %ld", err);
         g_AxHookEnabled = false;
     }
+
+    ReleaseSRWLockExclusive(&g_AxHooksLock);
 }
 
 static bool MsRdpEx_IsIronRdpAxSelected()
@@ -950,10 +977,18 @@ void MsRdpEx_Load()
     g_IsLoaded = true;
 }
 
-void MsRdpEx_Unload()
+static void MsRdpEx_Unload(bool processTerminating)
 {
-    if (!g_IsLoaded)
+    if (processTerminating)
         return;
+
+    AcquireSRWLockExclusive(&g_AxHooksLock);
+
+    if (!g_IsLoaded)
+    {
+        ReleaseSRWLockExclusive(&g_AxHooksLock);
+        return;
+    }
 
     MsRdpEx_DetachHooks();
     MsRdpEx_DetachLoaderHooks();
@@ -967,6 +1002,12 @@ void MsRdpEx_Unload()
     g_AxHooksDeferred = false;
     g_IsIronRdpClient = false;
     g_IsLoaded = false;
+    ReleaseSRWLockExclusive(&g_AxHooksLock);
+}
+
+void MsRdpEx_Unload()
+{
+    MsRdpEx_Unload(false);
 }
 
 BOOL WINAPI DllMain(HMODULE hModule, DWORD dwReason, LPVOID reserved)
@@ -987,7 +1028,7 @@ BOOL WINAPI DllMain(HMODULE hModule, DWORD dwReason, LPVOID reserved)
             // Terminated threads may still own the gateway binding lock.
             if (reserved)
                 MsRdpEx_GatewayIsolationPrepareForProcessExit();
-            MsRdpEx_Unload();
+            MsRdpEx_Unload(reserved != NULL);
             break;
 
         case DLL_THREAD_ATTACH:
