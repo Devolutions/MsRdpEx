@@ -9,7 +9,10 @@
     <MsRdpExGeneratedWinFormsHostSupported>true</MsRdpExGeneratedWinFormsHostSupported>
     <MsRdpExAvaloniaSupported>true</MsRdpExAvaloniaSupported>
     <MsRdpExGeneratedWinForms Condition="'$(MsRdpExGeneratedWinForms)' == ''">false</MsRdpExGeneratedWinForms>
+    <MsRdpExIronRdpAx Condition="'$(MsRdpExIronRdpAx)' == ''">false</MsRdpExIronRdpAx>
     <_MsRdpExPackageRoot>$(MSBuildThisFileDirectory)..\</_MsRdpExPackageRoot>
+    <MsRdpExIronRdpAxSupported Condition="Exists('$(_MsRdpExPackageRoot)runtimes\win-x64\native\ironrdpax.dll') Or Exists('$(_MsRdpExPackageRoot)runtimes\win-arm64\native\ironrdpax.dll')">true</MsRdpExIronRdpAxSupported>
+    <MsRdpExIronRdpAxSupported Condition="'$(MsRdpExIronRdpAxSupported)' != 'true'">false</MsRdpExIronRdpAxSupported>
     <_MsRdpExLegacyInteropPath>$(_MsRdpExPackageRoot)interop\legacy\Interop.MSTSCLib.dll</_MsRdpExLegacyInteropPath>
     <_MsRdpExLegacyAxInteropPath Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'">$(_MsRdpExPackageRoot)interop\legacy\net48\AxInterop.MSTSCLib.dll</_MsRdpExLegacyAxInteropPath>
     <_MsRdpExLegacyAxInteropPath Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp'">$(_MsRdpExPackageRoot)interop\legacy\net10.0-windows\AxInterop.MSTSCLib.dll</_MsRdpExLegacyAxInteropPath>
@@ -50,6 +53,27 @@
            Text="MsRdpExComInterop=Legacy requires '$(_MsRdpExLegacyInteropPath)' and '$(_MsRdpExLegacyAxInteropPath)', but the selected Devolutions.MsRdpEx package does not contain its legacy interop assets." />
     <Error Condition="'$(MsRdpExComInterop)' == 'GeneratedWinForms' And (!Exists('$(_MsRdpExGeneratedInteropPath)') Or !Exists('$(_MsRdpExGeneratedWinFormsInteropPath)'))"
            Text="MsRdpExComInterop=GeneratedWinForms requires '$(_MsRdpExGeneratedInteropPath)' and '$(_MsRdpExGeneratedWinFormsInteropPath)', but the selected Devolutions.MsRdpEx package does not contain both assets. Select a package with MsRdpExGeneratedWinFormsInteropSupported=true or use Legacy." />
+    <Error Condition="'$(MsRdpExIronRdpAx)' != 'true' And '$(MsRdpExIronRdpAx)' != 'false'"
+           Text="MsRdpExIronRdpAx must be 'true' or 'false'." />
+    <Error Condition="'$(MsRdpExIronRdpAx)' == 'true' And '$(MsRdpExIronRdpAxSupported)' != 'true'"
+           Text="MsRdpExIronRdpAx=true requires ironrdpax.dll, but the selected Devolutions.MsRdpEx package does not contain it. Select a package with MsRdpExIronRdpAxSupported=true or disable the IronRDP ActiveX." />
+    <Warning Condition="'$(MsRdpExIronRdpAx)' == 'true' And ('$(_MsRdpExNativeArchitecture)' == 'x86' Or $(RuntimeIdentifier.EndsWith('-x86')))"
+             Text="MsRdpExIronRdpAx=true has no effect for x86 ($(RuntimeIdentifier)$(_MsRdpExNativeArchitecture)): IronRDP publishes ironrdpax.dll for x64 and arm64 only." />
+  </Target>
+
+  <!-- ironrdpax.dll (IronRDP ActiveX) is deployed only with MsRdpExIronRdpAx=true. NuGet copies native assets of
+       RID-specific and .NET builds itself (and lists them in deps.json), so remove it from the resolved package assets. -->
+  <Target Name="_MsRdpExExcludeIronRdpAx"
+          AfterTargets="ResolvePackageAssets;ResolveNuGetPackageAssets"
+          Condition="'$(MsRdpExIronRdpAx)' != 'true'">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+                            Condition="'%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'ironrdpax.dll' And '%(NativeCopyLocalItems.NuGetPackageId)' == 'Devolutions.MsRdpEx'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)' == 'ironrdpax.dll' And '%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'Devolutions.MsRdpEx'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="'%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)' == 'ironrdpax.dll' And '%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'Devolutions.MsRdpEx'" />
+    </ItemGroup>
   </Target>
 
   <ItemGroup Condition="'$(MsRdpExComInterop)' == 'Legacy'">
@@ -131,9 +155,9 @@
       <IncludeInVsix>true</IncludeInVsix>
       <Pack>false</Pack>
     </Content>
-    <!-- ironrdpax.dll (IronRDP ActiveX, x64 and arm64 only) is deployed beside MsRdpEx.dll, where MsRdpEx looks for it by default. -->
+    <!-- With MsRdpExIronRdpAx=true, ironrdpax.dll (IronRDP ActiveX, x64 and arm64 only) is deployed beside MsRdpEx.dll, where MsRdpEx looks for it by default. -->
     <Content Include="$(MSBuildThisFileDirectory)\..\runtimes\win-x64\native\ironrdpax.dll"
-             Condition="Exists('$(MSBuildThisFileDirectory)\..\runtimes\win-x64\native\ironrdpax.dll') And ('$(_MsRdpExNativeArchitecture)' == '' Or '$(_MsRdpExNativeArchitecture)' == 'x64')">
+             Condition="'$(MsRdpExIronRdpAx)' == 'true' And Exists('$(MSBuildThisFileDirectory)\..\runtimes\win-x64\native\ironrdpax.dll') And ('$(_MsRdpExNativeArchitecture)' == '' Or '$(_MsRdpExNativeArchitecture)' == 'x64')">
       <Link>runtimes\win-x64\native\ironrdpax.dll</Link>
       <PublishState>Included</PublishState>
       <Visible>False</Visible>
@@ -142,7 +166,7 @@
       <Pack>false</Pack>
     </Content>
     <Content Include="$(MSBuildThisFileDirectory)\..\runtimes\win-arm64\native\ironrdpax.dll"
-             Condition="Exists('$(MSBuildThisFileDirectory)\..\runtimes\win-arm64\native\ironrdpax.dll') And ('$(_MsRdpExNativeArchitecture)' == '' Or '$(_MsRdpExNativeArchitecture)' == 'arm64')">
+             Condition="'$(MsRdpExIronRdpAx)' == 'true' And Exists('$(MSBuildThisFileDirectory)\..\runtimes\win-arm64\native\ironrdpax.dll') And ('$(_MsRdpExNativeArchitecture)' == '' Or '$(_MsRdpExNativeArchitecture)' == 'arm64')">
       <Link>runtimes\win-arm64\native\ironrdpax.dll</Link>
       <PublishState>Included</PublishState>
       <Visible>False</Visible>

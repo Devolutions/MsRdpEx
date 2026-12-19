@@ -194,7 +194,24 @@ scope, compatibility, lifecycle and validation details. Native logging is not re
 - Extended settings and recording options are set with the control's own `IMsRdpExtendedSettings::put_Property`, using the MsRdpEx property names.
 - The control implements `IMsRdpExInstance` (output mirroring, recording, shadow bitmap, cursor and mouse position) and `IMsRdpExFrameSource`, which the `MsRdpEx_OutputMirrorCapture_*` exports use.
 
-Select IronRDP with `MSRDPEX_AXNAME=ironrdp` (or `ironrdpax`), with an `AxName` of `ironrdp` in `AxHostEx` or `GeneratedRdpClientHost`, or with an ActiveX name or `MSRDPEX_MSTSCAX_DLL` path whose file name is `ironrdpax.dll`. MsRdpEx loads `MSRDPEX_IRONRDPAX_DLL` if set, otherwise `ironrdpax.dll` next to `MsRdpEx.dll`. The NuGet package ships `ironrdpax.dll` for win-x64 and win-arm64 next to `MsRdpEx.dll` (`runtimes/win-<arch>/native`); IronRDP has no x86 build. Hosts that activate without `MsRdpEx.dll` look for `MSRDPEX_IRONRDPAX_DLL`, then `ironrdpax.dll` in the application directory, then `runtimes\win-<arch>\native\ironrdpax.dll`.
+Select IronRDP with `MSRDPEX_AXNAME=ironrdp` (or `ironrdpax`), with an `AxName` of `ironrdp` in `AxHostEx` or `GeneratedRdpClientHost`, or with an ActiveX name or `MSRDPEX_MSTSCAX_DLL` path whose file name is `ironrdpax.dll`. MsRdpEx loads `MSRDPEX_IRONRDPAX_DLL` if set, otherwise `ironrdpax.dll` next to `MsRdpEx.dll`. Hosts that activate without `MsRdpEx.dll` look for `MSRDPEX_IRONRDPAX_DLL`, then `ironrdpax.dll` in the application directory, then `runtimes\win-<arch>\native\ironrdpax.dll`.
+
+The NuGet package contains `ironrdpax.dll` for win-x64 and win-arm64 (IronRDP has no x86 build), but deploys it only when the consuming project opts in:
+
+```xml
+<PropertyGroup>
+  <MsRdpExIronRdpAx>true</MsRdpExIronRdpAx>
+</PropertyGroup>
+```
+
+`ironrdpax.dll` is then deployed in the same directory as `MsRdpEx.dll` for the same architecture, on build and publish:
+
+| Project | `MsRdpEx.dll` and `ironrdpax.dll` |
+|---|---|
+| With a x64 or arm64 runtime identifier (including .NET Framework executables with `PlatformTarget` x64) | Output directory |
+| Without a runtime identifier (.NET AnyCPU, .NET Framework libraries) | `runtimes\win-x64\native` and `runtimes\win-arm64\native` |
+
+x86 builds, including .NET Framework executables with the default AnyCPU platform target, receive no `ironrdpax.dll`, and `MsRdpExIronRdpAx=true` reports a warning. `MsRdpExIronRdpAxSupported` is `true` when the selected package contains `ironrdpax.dll`; otherwise `MsRdpExIronRdpAx=true` fails the build.
 
 MsRdpEx attaches its hooks when it loads unless IronRDP is already selected, so set `MSRDPEX_AXNAME=ironrdp` before the first MsRdpEx use for a hook-free process. If a Microsoft ActiveX is activated later in the same process, MsRdpEx attaches its hooks at that point, unless they were disabled with `MSRDPEX_HOOK_ENABLED=0` or `RdpCoreApi.AxHookEnabled = false`.
 

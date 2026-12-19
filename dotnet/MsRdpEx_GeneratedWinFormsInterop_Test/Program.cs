@@ -16,6 +16,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         VerifyAliases();
+        VerifyIronRdpAxDeployment();
 
         if (args.Length == 0)
             return SuccessExitCode;
@@ -50,6 +51,16 @@ internal static class Program
         Console.WriteLine(typeof(GeneratedRdpClientHost).Assembly.FullName);
         Console.WriteLine(typeof(RdpClientConfirmCloseEventArgs).Assembly.FullName);
         Console.WriteLine("Generated WinForms legacy aliases succeeded.");
+    }
+
+    // MsRdpExIronRdpAx=true deploys ironrdpax.dll beside MsRdpEx.dll, where MsRdpEx loads it by default.
+    private static void VerifyIronRdpAxDeployment()
+    {
+        foreach (string name in new[] { "MsRdpEx.dll", "ironrdpax.dll" })
+        {
+            if (!File.Exists(Path.Combine(AppContext.BaseDirectory, name)))
+                throw new InvalidOperationException($"{name} was not deployed to the application directory.");
+        }
     }
 
     private static int VerifyHostActivation()
