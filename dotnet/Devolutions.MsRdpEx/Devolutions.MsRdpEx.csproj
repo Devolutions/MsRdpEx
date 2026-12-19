@@ -44,7 +44,6 @@
     <Content Include="../../dependencies/MsRdpEx/x86/MsRdpEx.dll" PackagePath="runtimes/win-x86/native/MsRdpEx.dll" Pack="true" Visible="false" Condition="Exists('../../dependencies/MsRdpEx/x86/MsRdpEx.dll')" />
     <Content Include="../../dependencies/MsRdpEx/x64/MsRdpEx.dll" PackagePath="runtimes/win-x64/native/MsRdpEx.dll" Pack="true" Visible="false" Condition="Exists('../../dependencies/MsRdpEx/x64/MsRdpEx.dll')" />
     <Content Include="../../dependencies/MsRdpEx/arm64/MsRdpEx.dll" PackagePath="runtimes/win-arm64/native/MsRdpEx.dll" Pack="true" Visible="false" Condition="Exists('../../dependencies/MsRdpEx/arm64/MsRdpEx.dll')" />
-    <Content Include="../../dependencies/MsRdpEx/x86/ironrdpax.dll" PackagePath="runtimes/win-x86/native/ironrdpax.dll" Pack="true" Visible="false" Condition="Exists('../../dependencies/MsRdpEx/x86/ironrdpax.dll')" />
     <Content Include="../../dependencies/MsRdpEx/x64/ironrdpax.dll" PackagePath="runtimes/win-x64/native/ironrdpax.dll" Pack="true" Visible="false" Condition="Exists('../../dependencies/MsRdpEx/x64/ironrdpax.dll')" />
     <Content Include="../../dependencies/MsRdpEx/arm64/ironrdpax.dll" PackagePath="runtimes/win-arm64/native/ironrdpax.dll" Pack="true" Visible="false" Condition="Exists('../../dependencies/MsRdpEx/arm64/ironrdpax.dll')" />
     <Content Include="Devolutions.MsRdpEx.targets" PackagePath="build/Devolutions.MsRdpEx.targets" Pack="true" />

@@ -131,16 +131,7 @@
       <IncludeInVsix>true</IncludeInVsix>
       <Pack>false</Pack>
     </Content>
-    <!-- ironrdpax.dll (IronRDP ActiveX) is deployed beside MsRdpEx.dll, where MsRdpEx looks for it by default. -->
-    <Content Include="$(MSBuildThisFileDirectory)\..\runtimes\win-x86\native\ironrdpax.dll"
-             Condition="Exists('$(MSBuildThisFileDirectory)\..\runtimes\win-x86\native\ironrdpax.dll') And ('$(_MsRdpExNativeArchitecture)' == '' Or '$(_MsRdpExNativeArchitecture)' == 'x86')">
-      <Link>runtimes\win-x86\native\ironrdpax.dll</Link>
-      <PublishState>Included</PublishState>
-      <Visible>False</Visible>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <IncludeInVsix>true</IncludeInVsix>
-      <Pack>false</Pack>
-    </Content>
+    <!-- ironrdpax.dll (IronRDP ActiveX, x64 and arm64 only) is deployed beside MsRdpEx.dll, where MsRdpEx looks for it by default. -->
     <Content Include="$(MSBuildThisFileDirectory)\..\runtimes\win-x64\native\ironrdpax.dll"
              Condition="Exists('$(MSBuildThisFileDirectory)\..\runtimes\win-x64\native\ironrdpax.dll') And ('$(_MsRdpExNativeArchitecture)' == '' Or '$(_MsRdpExNativeArchitecture)' == 'x64')">
       <Link>runtimes\win-x64\native\ironrdpax.dll</Link>

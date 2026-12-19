@@ -11,9 +11,9 @@ on:
           description: 'Detours git commit'
           default: '4b8c659'
           required: true
-      ironrdp-git-ref:
-          description: 'IronRDP branch, tag or full commit SHA for ironrdpax.dll'
-          default: '064c8e2c36d6a01a345b34b84cf8f654356105e4'
+      ironrdpax-version:
+          description: 'IronRDP ActiveX release version (ironrdp-activex-v<version>)'
+          default: '0.1.0'
           required: true
       sign-nuget:
         description: 'Sign nuget package'
@@ -41,7 +41,7 @@ jobs:
       package-env: ${{ steps.info.outputs.package-env }}
       package-version: ${{ steps.info.outputs.package-version }}
       detours-git-commit: ${{ steps.info.outputs.detours-git-commit }}
-      ironrdp-commit: ${{ steps.info.outputs.ironrdp-commit }}
+      ironrdpax-version: ${{ steps.info.outputs.ironrdpax-version }}
       sign-nuget: ${{ steps.info.outputs.sign-nuget }}
       skip-publish: ${{ steps.info.outputs.skip-publish }}
       dry-run: ${{ steps.info.outputs.dry-run }}
@@ -89,41 +89,33 @@ jobs:
             $DetoursGitCommit = '4b8c659'
           }
 
-          $IronRdpGitRef = '${{ inputs.ironrdp-git-ref }}'
-          if ([string]::IsNullOrEmpty($IronRdpGitRef)) {
-            $IronRdpGitRef = '064c8e2c36d6a01a345b34b84cf8f654356105e4'
+          $IronRdpAxVersion = '${{ inputs.ironrdpax-version }}'
+          if ([string]::IsNullOrEmpty($IronRdpAxVersion)) {
+            $IronRdpAxVersion = '0.1.0'
           }
 
-          # Resolve the ref to one commit so that every architecture builds, and caches, the same IronRDP commit
-          if ($IronRdpGitRef -Match '^[0-9a-fA-F]{40}$') {
-            $IronRdpCommit = $IronRdpGitRef.ToLowerInvariant()
-          } else {
-            $IronRdpRefs = [System.Collections.Generic.Dictionary[string,string]]::new()
-            git ls-remote https://github.com/Devolutions/IronRDP | ForEach-Object {
-              $Sha, $Name = -split $_
-              $IronRdpRefs[$Name] = $Sha
-            }
-            if ($LASTEXITCODE -ne 0) {
-              throw "git ls-remote failed with exit code $LASTEXITCODE"
-            }
-            # Prefer branches, then the commit of an annotated tag (^{}), then full ref names
-            $IronRdpCommit = @("refs/heads/$IronRdpGitRef", "refs/tags/$IronRdpGitRef^{}", "refs/tags/$IronRdpGitRef", "$IronRdpGitRef^{}", $IronRdpGitRef) |
-              Where-Object { $IronRdpRefs.ContainsKey($_) } | ForEach-Object { $IronRdpRefs[$_] } | Select-Object -First 1
-            if (-Not $IronRdpCommit) {
-              throw "IronRDP git ref '$IronRdpGitRef' not found: use a branch, tag or full commit SHA"
-            }
+          if ($IronRdpAxVersion -NotMatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw "invalid IronRDP ActiveX version format: $IronRdpAxVersion, expected: 1.2.3"
+          }
+
+          # Fail before the native builds if the IronRDP ActiveX release does not exist
+          $IronRdpAxChecksumsUrl = "https://github.com/Devolutions/IronRDP/releases/download/ironrdp-activex-v$IronRdpAxVersion/checksums"
+          try {
+            Invoke-WebRequest -Uri $IronRdpAxChecksumsUrl -Method Head -MaximumRetryCount 3 | Out-Null
+          } catch {
+            throw "IronRDP ActiveX release ironrdp-activex-v$IronRdpAxVersion not found ($IronRdpAxChecksumsUrl): $_"
           }
 
           echo "package-env=$PackageEnv" >> $Env:GITHUB_OUTPUT
           echo "package-version=$PackageVersion" >> $Env:GITHUB_OUTPUT
           echo "detours-git-commit=$DetoursGitCommit" >> $Env:GITHUB_OUTPUT
-          echo "ironrdp-commit=$IronRdpCommit" >> $Env:GITHUB_OUTPUT
+          echo "ironrdpax-version=$IronRdpAxVersion" >> $Env:GITHUB_OUTPUT
           echo "sign-nuget=$($SignNuget.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
           echo "skip-publish=$($SkipPublish.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
           echo "dry-run=$($DryRun.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
 
           echo "::notice::Version: $PackageVersion"
-          echo "::notice::IronRDP: $IronRdpGitRef ($IronRdpCommit)"
+          echo "::notice::IronRDP ActiveX: $IronRdpAxVersion"
           echo "::notice::DryRun: $DryRun"
 
   build-native:
@@ -206,57 +198,10 @@ jobs:
           name: MsRdpEx-symbols-${{matrix.arch}}
           path: symbols/*.zip
 
-  # Runs in parallel with build-native; the DLL is cached per architecture, IronRDP commit and build script.
-  build-ironrdpax:
-    name: Build IronRDP ActiveX
-    runs-on: windows-2022
-    needs: [preflight]
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [ x86, x64, arm64 ]
-
-    steps:
-      - name: Check out ${{ github.repository }}
-        uses: actions/checkout@v6
-
-      - name: Restore IronRDP ActiveX Cache (${{matrix.arch}})
-        id: cache-ironrdpax
-        uses: actions/cache/restore@v5
-        with:
-          path: dependencies/MsRdpEx/${{ matrix.arch }}/ironrdpax.dll
-          key: ironrdpax-${{ matrix.arch }}-${{ needs.preflight.outputs.ironrdp-commit }}-${{ hashFiles('scripts/ironrdpax.ps1') }}
-
-      - name: Install NASM
-        if: steps.cache-ironrdpax.outputs.cache-hit != 'true' && matrix.arch != 'arm64'
-        shell: pwsh
-        run: choco install nasm -y --no-progress
-
-      - name: Build IronRDP ActiveX (${{matrix.arch}})
-        if: steps.cache-ironrdpax.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          $GitRef = '${{ needs.preflight.outputs.ironrdp-commit }}'
-          .\scripts\ironrdpax.ps1 -Arch ${{matrix.arch}} -GitRef $GitRef
-
-      - name: Save IronRDP ActiveX Cache (${{matrix.arch}})
-        if: steps.cache-ironrdpax.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: dependencies/MsRdpEx/${{ matrix.arch }}/ironrdpax.dll
-          key: ${{ steps.cache-ironrdpax.outputs.cache-primary-key }}
-
-      - name: Upload IronRDP ActiveX (${{matrix.arch}})
-        uses: actions/upload-artifact@v7
-        with:
-          name: ironrdpax-${{matrix.arch}}
-          path: dependencies/MsRdpEx/${{ matrix.arch }}/ironrdpax.dll
-          if-no-files-found: error
-
   build-managed:
     name: Build managed library
     runs-on: windows-2022
-    needs: [preflight, build-native, build-ironrdpax]
+    needs: [preflight, build-native]
     environment: ${{ needs.preflight.outputs.package-env }}
 
     steps:
@@ -310,12 +255,6 @@ jobs:
           merge-multiple: true
           path: symbols
 
-      - name: Download IronRDP ActiveX
-        uses: actions/download-artifact@v8
-        with:
-          pattern: ironrdpax-*
-          path: ironrdpax
-
       - name: Extract native dependencies
         shell: pwsh
         run: |
@@ -323,10 +262,13 @@ jobs:
             ($Name, $Version, $Arch) = $_.BaseName -Split '-'
             Expand-Archive $_ "dependencies\$Name\$Arch\" -Force
           }
-          # Signed and added to the zip packages with MsRdpEx.dll below
-          foreach ($Arch in @('x86', 'x64', 'arm64')) {
-            Copy-Item ".\ironrdpax\ironrdpax-$Arch\ironrdpax.dll" "dependencies\MsRdpEx\$Arch\" -ErrorAction Stop
-          }
+
+      # Signed and added to the x64 and arm64 zip packages with MsRdpEx.dll below (IronRDP has no x86 build)
+      - name: Download IronRDP ActiveX
+        shell: pwsh
+        run: |
+          $IronRdpAxVersion = '${{ needs.preflight.outputs.ironrdpax-version }}'
+          .\scripts\ironrdpax.ps1 -Version $IronRdpAxVersion
 
       - name: Code sign zip packages
         shell: pwsh
@@ -386,9 +328,15 @@ jobs:
             'x64' = 0x8664
             'arm64' = 0xAA64
           }
+          # IronRDP publishes ironrdpax.dll for x64 and arm64 only
+          $ExpectedPayloads = @{
+            'x86' = @('MsRdpEx.dll')
+            'x64' = @('MsRdpEx.dll', 'ironrdpax.dll')
+            'arm64' = @('MsRdpEx.dll', 'ironrdpax.dll')
+          }
 
           foreach ($Architecture in $ExpectedMachines.Keys) {
-            foreach ($NativeName in @('MsRdpEx.dll', 'ironrdpax.dll')) {
+            foreach ($NativeName in $ExpectedPayloads[$Architecture]) {
               $NativeDll = Join-Path $ValidationDirectory "runtimes\win-$Architecture\native\$NativeName"
               if (-not (Test-Path $NativeDll)) {
                 throw "NuGet package is missing the win-$Architecture $NativeName payload."

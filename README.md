@@ -188,13 +188,13 @@ scope, compatibility, lifecycle and validation details. Native logging is not re
 
 ## IronRDP ActiveX (ironrdpax.dll)
 
-`ironrdpax.dll` is the [IronRDP](https://github.com/Devolutions/IronRDP) RDP ActiveX control, built from source from the `ironrdp-activex` crate. It accepts the Microsoft RDP client CLSIDs and implements the MsRdpEx extensions natively, so MsRdpEx does not hook or wrap it:
+`ironrdpax.dll` is the [IronRDP](https://github.com/Devolutions/IronRDP) RDP ActiveX control from the `ironrdp-activex` crate, taken prebuilt from its `ironrdp-activex-v<version>` releases. It accepts the Microsoft RDP client CLSIDs and implements the MsRdpEx extensions natively, so MsRdpEx does not hook or wrap it:
 
 - No API hooks are attached and the control's class factory is returned unchanged: there is no extended-settings interception and no access to private object layouts. In `mstsc.exe` (`mstscex.exe`), MsRdpEx only redirects the `mstscax.dll` load (`LoadLibraryW`/`LoadLibraryExW`) to itself, because `mstsc.exe` loads the control directly.
 - Extended settings and recording options are set with the control's own `IMsRdpExtendedSettings::put_Property`, using the MsRdpEx property names.
 - The control implements `IMsRdpExInstance` (output mirroring, recording, shadow bitmap, cursor and mouse position) and `IMsRdpExFrameSource`, which the `MsRdpEx_OutputMirrorCapture_*` exports use.
 
-Select IronRDP with `MSRDPEX_AXNAME=ironrdp` (or `ironrdpax`), with an `AxName` of `ironrdp` in `AxHostEx` or `GeneratedRdpClientHost`, or with an ActiveX name or `MSRDPEX_MSTSCAX_DLL` path whose file name is `ironrdpax.dll`. MsRdpEx loads `MSRDPEX_IRONRDPAX_DLL` if set, otherwise `ironrdpax.dll` next to `MsRdpEx.dll`. The NuGet package ships `ironrdpax.dll` for win-x86, win-x64 and win-arm64 next to `MsRdpEx.dll` (`runtimes/win-<arch>/native`). Hosts that activate without `MsRdpEx.dll` look for `MSRDPEX_IRONRDPAX_DLL`, then `ironrdpax.dll` in the application directory, then `runtimes\win-<arch>\native\ironrdpax.dll`.
+Select IronRDP with `MSRDPEX_AXNAME=ironrdp` (or `ironrdpax`), with an `AxName` of `ironrdp` in `AxHostEx` or `GeneratedRdpClientHost`, or with an ActiveX name or `MSRDPEX_MSTSCAX_DLL` path whose file name is `ironrdpax.dll`. MsRdpEx loads `MSRDPEX_IRONRDPAX_DLL` if set, otherwise `ironrdpax.dll` next to `MsRdpEx.dll`. The NuGet package ships `ironrdpax.dll` for win-x64 and win-arm64 next to `MsRdpEx.dll` (`runtimes/win-<arch>/native`); IronRDP has no x86 build. Hosts that activate without `MsRdpEx.dll` look for `MSRDPEX_IRONRDPAX_DLL`, then `ironrdpax.dll` in the application directory, then `runtimes\win-<arch>\native\ironrdpax.dll`.
 
 MsRdpEx attaches its hooks when it loads unless IronRDP is already selected, so set `MSRDPEX_AXNAME=ironrdp` before the first MsRdpEx use for a hook-free process. If a Microsoft ActiveX is activated later in the same process, MsRdpEx attaches its hooks at that point, unless they were disabled with `MSRDPEX_HOOK_ENABLED=0` or `RdpCoreApi.AxHookEnabled = false`.
 
@@ -238,12 +238,12 @@ cmake --build . --config Release
 
 You should now have mstscex.exe and MsRdpEx.dll.
 
-To build `ironrdpax.dll` from IronRDP and stage it in `dependencies\MsRdpEx\<arch>` for the NuGet package (requires Rust, CMake, MSVC and, for x86/x64, NASM):
+To download the prebuilt `ironrdpax.dll` from an IronRDP release and stage it in `dependencies\MsRdpEx\<arch>` for the NuGet package:
 
 ```powershell
-.\scripts\ironrdpax.ps1 -Arch x64                        # clone Devolutions/IronRDP at the pinned master commit
-.\scripts\ironrdpax.ps1 -Arch x64 -GitRef master         # clone another IronRDP branch, tag or commit SHA
-.\scripts\ironrdpax.ps1 -Arch x64 -IronRdpPath ..\IronRDP # existing checkout
+.\scripts\ironrdpax.ps1                                   # x64 and arm64 from release ironrdp-activex-v0.1.0
+.\scripts\ironrdpax.ps1 -Version 0.1.0 -Arch x64          # a specific release and architecture
+.\scripts\ironrdpax.ps1 -IronRdpAxDirectory ..\IronRDP\target\ironrdp-activex # local IronRDP build-runtimes.ps1 output
 ```
 
-The default `-GitRef` and the package workflow's `ironrdp-git-ref` input pin the same IronRDP master commit; update both together. The workflow resolves `ironrdp-git-ref` (a branch, tag or full commit SHA) to one commit, builds `ironrdpax.dll` in parallel with the native build, and caches it per architecture, IronRDP commit and `scripts\ironrdpax.ps1` content, so IronRDP is only rebuilt when one of those changes.
+The script verifies each archive against the release's `checksums` file. The default `-Version` and the package workflow's `ironrdpax-version` input name the same release; update both together.

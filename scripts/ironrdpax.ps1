@@ -1,43 +1,35 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-Builds ironrdpax.dll (IronRDP ActiveX) and stages it as dependencies/MsRdpEx/<arch>/ironrdpax.dll.
+Downloads the prebuilt ironrdpax.dll (IronRDP ActiveX) and stages it as dependencies/MsRdpEx/<arch>/ironrdpax.dll.
 
 .DESCRIPTION
-ironrdpax.dll is built from source from the ironrdp-activex crate of Devolutions/IronRDP. It implements the
-MsRdpEx extensions (extended settings, IMsRdpExInstance, session recording) natively, so MsRdpEx loads it
-without API hooks. The staged DLLs are packed into the Devolutions.MsRdpEx NuGet package beside MsRdpEx.dll
+ironrdpax.dll is the ironrdp-activex crate of Devolutions/IronRDP. It implements the MsRdpEx extensions
+(extended settings, IMsRdpExInstance, session recording) natively, so MsRdpEx loads it without API hooks.
+The staged DLLs are packed into the Devolutions.MsRdpEx NuGet package beside MsRdpEx.dll
 (runtimes/win-<arch>/native/ironrdpax.dll).
 
-By default, IronRDP is cloned into dependencies/sources/IronRDP and checked out at a pinned master commit;
-pass -GitRef to build another branch, tag or full commit SHA. Use -IronRdpPath
-to build an existing checkout as-is, or -IronRdpAxDirectory to stage prebuilt DLLs from a
-runtimes/win-<arch>/native/ironrdpax.dll layout. Building requires Rust (rustup), CMake, MSVC and, for
-x86/x64, NASM. Cargo builds into <IronRDP>\target; pass a short -CargoTargetDir when that path is too long
-for MSVC (MAX_PATH).
+By default, the archives of the ironrdp-activex-v<Version> release of Devolutions/IronRDP are downloaded and
+verified against the release's checksums file. IronRDP publishes x64 and arm64 builds only. Use
+-IronRdpAxDirectory to stage local builds instead, from the runtimes/win-<arch>/native/ironrdpax.dll layout
+produced by crates/ironrdp-activex/build-runtimes.ps1.
 
 .EXAMPLE
-.\scripts\ironrdpax.ps1 -Arch x64
+.\scripts\ironrdpax.ps1
 
 .EXAMPLE
-.\scripts\ironrdpax.ps1 -IronRdpPath ..\IronRDP
+.\scripts\ironrdpax.ps1 -Version 0.1.0 -Arch x64
 
 .EXAMPLE
 .\scripts\ironrdpax.ps1 -IronRdpAxDirectory ..\IronRDP\target\ironrdp-activex
 #>
-[CmdletBinding(DefaultParameterSetName = 'Clone')]
+[CmdletBinding(DefaultParameterSetName = 'Release')]
 param(
-    [ValidateSet('x86', 'x64', 'arm64')]
-    [string[]] $Arch = @('x86', 'x64', 'arm64'),
-    [Parameter(ParameterSetName = 'Clone')]
-    [string] $GitRepo = 'https://github.com/Devolutions/IronRDP',
-    [Parameter(ParameterSetName = 'Clone')]
-    [string] $GitRef = '064c8e2c36d6a01a345b34b84cf8f654356105e4', # IronRDP master
-    [Parameter(ParameterSetName = 'Checkout', Mandatory = $true)]
-    [string] $IronRdpPath,
-    [Parameter(ParameterSetName = 'Clone')]
-    [Parameter(ParameterSetName = 'Checkout')]
-    [string] $CargoTargetDir,
+    [ValidateSet('x64', 'arm64')]
+    [string[]] $Arch = @('x64', 'arm64'),
+    [Parameter(ParameterSetName = 'Release')]
+    [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')]
+    [string] $Version = '0.1.0',
     [Parameter(ParameterSetName = 'Prebuilt', Mandatory = $true)]
     [string] $IronRdpAxDirectory
 )
@@ -46,18 +38,16 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$Rids = @{ 'x86' = 'win-x86'; 'x64' = 'win-x64'; 'arm64' = 'win-arm64' }
-$RustTargets = @{ 'x86' = 'i686-pc-windows-msvc'; 'x64' = 'x86_64-pc-windows-msvc'; 'arm64' = 'aarch64-pc-windows-msvc' }
-$PeMachines = @{ 'x86' = 0x014c; 'x64' = 0x8664; 'arm64' = 0xAA64 }
+$PeMachines = @{ 'x64' = 0x8664; 'arm64' = 0xAA64 }
 
 function Resolve-FullPath([string] $Path) {
     return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
 }
 
-function Invoke-Native([string] $Description, [scriptblock] $Command) {
-    & $Command
+function Get-ReleaseFile([string] $Url, [string] $Path) {
+    & curl.exe -fsSL --retry 3 -o $Path $Url
     if ($LASTEXITCODE -ne 0) {
-        throw "$Description failed with exit code $LASTEXITCODE"
+        throw "Downloading $Url failed with curl exit code $LASTEXITCODE"
     }
 }
 
@@ -78,75 +68,53 @@ function Assert-PeMachine([string] $Path, [string] $TargetArch) {
     }
 }
 
-function Build-IronRdpAx([string] $SourceDir, [string[]] $TargetArchs, [string] $OutputDir, [string] $TargetDir) {
-    # MSVC cannot open the Opus CMake probe's deepest file (~151 characters below the target directory)
-    # past MAX_PATH, so fail early with a clear message instead of deep inside the build.
-    if (($TargetDir.Length + 151) -ge 260) {
-        throw "Cargo target directory '$TargetDir' is too long for MSVC (MAX_PATH). Pass a shorter -CargoTargetDir."
+$Sources = @{}
+
+if ($PSCmdlet.ParameterSetName -eq 'Release') {
+    $Tag = "ironrdp-activex-v$Version"
+    $BaseUrl = "https://github.com/Devolutions/IronRDP/releases/download/$Tag"
+    $DownloadDir = Join-Path $RepoRoot "dependencies\sources\ironrdpax\$Version"
+    Remove-Item -LiteralPath $DownloadDir -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $DownloadDir -Force | Out-Null
+
+    $ChecksumsPath = Join-Path $DownloadDir 'checksums'
+    Get-ReleaseFile "$BaseUrl/checksums" $ChecksumsPath
+    $Checksums = @{}
+    foreach ($Line in Get-Content -LiteralPath $ChecksumsPath) {
+        if ($Line -match '^([0-9A-Fa-f]{64}) [ *](\S+)$') {
+            $Checksums[$Matches[2]] = $Matches[1]
+        }
     }
 
-    $OriginalPath = $Env:PATH
-    $OriginalTracking = $Env:TrackFileAccess
-
-    Push-Location $SourceDir
-    try {
-        # NASM (x86/x64 crypto and codecs) is not added to PATH by its installer.
-        $Env:PATH += ";$Env:ProgramFiles\NASM;$Env:LOCALAPPDATA\bin\NASM"
-        # MSBuild's file tracker fails on CMake probe paths longer than MAX_PATH.
-        $Env:TrackFileAccess = 'false'
-
-        # Same build as crates/ironrdp-activex/build-runtimes.ps1, with a configurable target directory.
-        foreach ($TargetArch in $TargetArchs) {
-            $Target = $RustTargets[$TargetArch]
-            Invoke-Native "rustup target add $Target" { & rustup target add $Target }
-            Invoke-Native "cargo build ($Target)" {
-                & cargo build --locked --release -p ironrdp-activex --lib --target $Target --target-dir $TargetDir
-            }
-
-            $NativeDir = Join-Path $OutputDir "runtimes\$($Rids[$TargetArch])\native"
-            New-Item -ItemType Directory -Path $NativeDir -Force | Out-Null
-            Copy-Item -LiteralPath (Join-Path $TargetDir "$Target\release\ironrdpax.dll") -Destination $NativeDir -Force
+    foreach ($TargetArch in $Arch) {
+        $Asset = "ironrdp-activex-$Version-$TargetArch.zip"
+        if (-not $Checksums.ContainsKey($Asset)) {
+            throw "IronRDP release $Tag has no $Asset."
         }
-    } finally {
-        $Env:TrackFileAccess = $OriginalTracking
-        $Env:PATH = $OriginalPath
-        Pop-Location
+
+        $ZipPath = Join-Path $DownloadDir $Asset
+        Get-ReleaseFile "$BaseUrl/$Asset" $ZipPath
+        $Hash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash
+        if ($Hash -ne $Checksums[$Asset]) {
+            throw "$Asset has SHA-256 $Hash; the $Tag checksums file lists $($Checksums[$Asset])."
+        }
+
+        $ExtractDir = Join-Path $DownloadDir $TargetArch
+        Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractDir -Force
+        $Sources[$TargetArch] = Join-Path $ExtractDir 'ironrdpax.dll'
+        Write-Host "IronRDP ActiveX: $Tag $Asset sha256=$($Hash.ToLowerInvariant())"
     }
-}
-
-switch ($PSCmdlet.ParameterSetName) {
-    'Prebuilt' {
-        $RuntimesRoot = Resolve-FullPath $IronRdpAxDirectory
-    }
-    default {
-        if ($PSCmdlet.ParameterSetName -eq 'Clone') {
-            $SourceDir = Join-Path $RepoRoot 'dependencies\sources\IronRDP'
-
-            if (-not (Test-Path -LiteralPath $SourceDir)) {
-                Invoke-Native 'git clone' { & git clone $GitRepo $SourceDir }
-            }
-
-            Invoke-Native 'git fetch' { & git -C $SourceDir fetch origin $GitRef }
-            Invoke-Native 'git checkout' { & git -C $SourceDir checkout --detach FETCH_HEAD }
-            Write-Host "IronRDP: requested=$GitRef resolved=$((& git -C $SourceDir rev-parse HEAD).Trim())"
-        } else {
-            $SourceDir = Resolve-FullPath $IronRdpPath
-        }
-
-        if (-not (Test-Path -LiteralPath (Join-Path $SourceDir 'crates\ironrdp-activex\Cargo.toml'))) {
-            throw "'$SourceDir' is not an IronRDP checkout with the ironrdp-activex crate."
-        }
-
-        $RuntimesRoot = Join-Path $RepoRoot 'dependencies\sources\ironrdpax'
-        $TargetDir = if ($CargoTargetDir) { Resolve-FullPath $CargoTargetDir } else { Join-Path $SourceDir 'target' }
-        Build-IronRdpAx -SourceDir $SourceDir -TargetArchs $Arch -OutputDir $RuntimesRoot -TargetDir $TargetDir
+} else {
+    $RuntimesRoot = Resolve-FullPath $IronRdpAxDirectory
+    foreach ($TargetArch in $Arch) {
+        $Sources[$TargetArch] = Join-Path $RuntimesRoot "runtimes\win-$TargetArch\native\ironrdpax.dll"
     }
 }
 
 foreach ($TargetArch in $Arch) {
-    $Source = Join-Path $RuntimesRoot "runtimes\$($Rids[$TargetArch])\native\ironrdpax.dll"
+    $Source = $Sources[$TargetArch]
     if (-not (Test-Path -LiteralPath $Source)) {
-        throw "Missing $($Rids[$TargetArch]) ironrdpax.dll: $Source"
+        throw "Missing win-$TargetArch ironrdpax.dll: $Source"
     }
 
     Assert-PeMachine $Source $TargetArch

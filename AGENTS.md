@@ -96,7 +96,7 @@ dotnet pack .\dotnet\Devolutions.MsRdpEx -c Release -p:CMakeOutputPath="$Managed
 Packaging note:
 
 - The NuGet package includes native `MsRdpEx.dll` for `win-x86`, `win-x64`, `win-arm64` from `dependencies/MsRdpEx/<arch>/MsRdpEx.dll`.
-- It also includes `ironrdpax.dll` (IronRDP ActiveX, built from Devolutions/IronRDP) from `dependencies/MsRdpEx/<arch>/ironrdpax.dll` when present; stage it with `scripts/ironrdpax.ps1`. MsRdpEx forwards ironrdpax.dll activation without API hooks or COM wrappers, because IronRDP implements the extensions natively.
+- It also includes `ironrdpax.dll` (IronRDP ActiveX, prebuilt from the Devolutions/IronRDP `ironrdp-activex-v<version>` release; x64 and arm64 only) from `dependencies/MsRdpEx/<arch>/ironrdpax.dll` when present; download and stage it with `scripts/ironrdpax.ps1`. MsRdpEx forwards ironrdpax.dll activation without API hooks or COM wrappers, because IronRDP implements the extensions natively.
 - If you’re producing a NuGet package locally, ensure those native binaries are present (CI populates them by building native per-arch first).
 
 ## Build: MSI installer (WiX v4)
