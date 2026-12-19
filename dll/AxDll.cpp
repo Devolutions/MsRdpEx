@@ -176,3 +176,114 @@ void CDECL MsRdpEx_rdclientax_Uninit(MsRdpEx_rdclientax* dll)
 
     ZeroMemory(dll, sizeof(MsRdpEx_rdclientax));
 }
+
+static bool MsRdpEx_IsIronRdpAxFileName(const char* path)
+{
+    return MsRdpEx_StringIEquals(MsRdpEx_FileBase(path), "ironrdpax.dll");
+}
+
+// Returns the ironrdpax.dll path to load when the IronRDP backend is selected, otherwise NULL.
+// The IronRDP backend is selected by the "ironrdp"/"ironrdpax" ActiveX name, an ActiveX name that is a
+// path to ironrdpax.dll, or (for mstsc-style names) an MSRDPEX_MSTSCAX_DLL override naming ironrdpax.dll.
+char* CDECL MsRdpEx_GetIronRdpAxPath(const char* axName)
+{
+    if (MsRdpEx_StringIEquals(axName, "ironrdp") || MsRdpEx_StringIEquals(axName, "ironrdpax"))
+    {
+        char* axPath = MsRdpEx_GetEnv("MSRDPEX_IRONRDPAX_DLL");
+
+        if (axPath)
+            return axPath;
+
+        const char* libraryDir = MsRdpEx_GetPath(MSRDPEX_LIBRARY_DIR_PATH);
+        size_t size = strlen(libraryDir ? libraryDir : "") + sizeof("ironrdpax.dll");
+        axPath = (char*)malloc(size);
+
+        if (axPath)
+            sprintf_s(axPath, size, "%s%s", libraryDir ? libraryDir : "", "ironrdpax.dll");
+
+        return axPath;
+    }
+
+    if (MsRdpEx_IsIronRdpAxFileName(axName))
+        return _strdup(axName);
+
+    if (MsRdpEx_StringIEquals(axName, "msrdc") || MsRdpEx_StringIEquals(axName, "rdclientax"))
+        return NULL;
+
+    char* mstscaxPath = MsRdpEx_GetEnv("MSRDPEX_MSTSCAX_DLL");
+
+    if (MsRdpEx_IsIronRdpAxFileName(mstscaxPath))
+        return mstscaxPath;
+
+    free(mstscaxPath);
+    return NULL;
+}
+
+static SRWLOCK g_IronRdpAxLock = SRWLOCK_INIT;
+
+#ifdef MSRDPEX_TESTING
+extern "C" __declspec(dllexport) void CDECL MsRdpEx_TestAcquireIronRdpAxLock()
+{
+    AcquireSRWLockExclusive(&g_IronRdpAxLock);
+}
+#endif
+
+bool CDECL MsRdpEx_ironrdpax_Load(MsRdpEx_ironrdpax* dll, const char* filename)
+{
+    bool success = false;
+
+    AcquireSRWLockExclusive(&g_IronRdpAxLock);
+
+    if (dll->initialized)
+    {
+        if (!MsRdpEx_StringIEquals(dll->filename, filename))
+        {
+            MsRdpEx_LogPrint(WARN, "ironrdpax_load(%s): already loaded from %s", filename, dll->filename);
+        }
+
+        success = true;
+        goto exit;
+    }
+
+    ZeroMemory(dll, sizeof(MsRdpEx_ironrdpax));
+
+    dll->hModule = MsRdpEx_LoadLibrary(filename);
+
+    MsRdpEx_LogPrint(DEBUG, "ironrdpax_load(%s): %p", filename, dll->hModule);
+
+    if (!dll->hModule)
+        goto exit;
+
+    dll->DllCanUnloadNow = (fnDllCanUnloadNow)GetProcAddress(dll->hModule, "DllCanUnloadNow");
+    dll->DllGetClassObject = (fnDllGetClassObject)GetProcAddress(dll->hModule, "DllGetClassObject");
+
+    if (!dll->DllGetClassObject)
+    {
+        MsRdpEx_LogPrint(ERROR, "ironrdpax_load(%s): missing DllGetClassObject", filename);
+        FreeLibrary(dll->hModule);
+        ZeroMemory(dll, sizeof(MsRdpEx_ironrdpax));
+        goto exit;
+    }
+
+    dll->filename = _strdup(filename);
+    dll->initialized = true;
+    success = true;
+exit:
+    ReleaseSRWLockExclusive(&g_IronRdpAxLock);
+    return success;
+}
+
+void CDECL MsRdpEx_ironrdpax_Uninit(MsRdpEx_ironrdpax* dll)
+{
+    AcquireSRWLockExclusive(&g_IronRdpAxLock);
+
+    if (dll->hModule) {
+        FreeLibrary(dll->hModule);
+        dll->hModule = NULL;
+    }
+
+    free(dll->filename);
+    ZeroMemory(dll, sizeof(MsRdpEx_ironrdpax));
+
+    ReleaseSRWLockExclusive(&g_IronRdpAxLock);
+}

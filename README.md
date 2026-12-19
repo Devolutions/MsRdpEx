@@ -186,11 +186,58 @@ Hosts can disable it process-wide with `RdpCoreApi.GatewayIsolationEnabled = fal
 before connecting. See [gateway isolation](tests/logging/GatewayIsolation.md) for
 scope, compatibility, lifecycle and validation details. Native logging is not required.
 
+## IronRDP ActiveX (ironrdpax.dll)
+
+`ironrdpax.dll` is the [IronRDP](https://github.com/Devolutions/IronRDP) RDP ActiveX control from the `ironrdp-activex` crate, taken prebuilt from its `ironrdp-activex-v<version>` releases. It accepts the Microsoft RDP client CLSIDs and implements the MsRdpEx extensions natively, so MsRdpEx does not hook or wrap it:
+
+- No API hooks are attached and the control's class factory is returned unchanged: there is no extended-settings interception and no access to private object layouts. In `mstsc.exe` (`mstscex.exe`), MsRdpEx only redirects the `mstscax.dll` load (`LoadLibraryW`/`LoadLibraryExW`) to itself, because `mstsc.exe` loads the control directly.
+- Extended settings and recording options are set with the control's own `IMsRdpExtendedSettings::put_Property`, using the MsRdpEx property names.
+- The control implements `IMsRdpExInstance` (output mirroring, recording, shadow bitmap, cursor and mouse position) and `IMsRdpExFrameSource`, which the `MsRdpEx_OutputMirrorCapture_*` exports use.
+
+Select IronRDP with `MSRDPEX_AXNAME=ironrdp` (or `ironrdpax`), with an `AxName` of `ironrdp` in `AxHostEx` or `GeneratedRdpClientHost`, or with an ActiveX name or `MSRDPEX_MSTSCAX_DLL` path whose file name is `ironrdpax.dll`. MsRdpEx loads `MSRDPEX_IRONRDPAX_DLL` if set, otherwise `ironrdpax.dll` next to `MsRdpEx.dll`. Hosts that activate without `MsRdpEx.dll` look for `MSRDPEX_IRONRDPAX_DLL`, then `ironrdpax.dll` in the application directory, then `runtimes\win-<arch>\native\ironrdpax.dll`.
+
+The NuGet package contains `ironrdpax.dll` for win-x64 and win-arm64. `MsRdpExIronRdpAx` defaults to `false`, so the DLL is not copied to build or publish output. To deploy it, add this to the consuming project:
+
+```xml
+<PropertyGroup>
+  <MsRdpExIronRdpAx>true</MsRdpExIronRdpAx>
+</PropertyGroup>
+```
+
+This setting controls deployment, not which control the application activates. When enabled, `ironrdpax.dll` goes **beside the native `MsRdpEx.dll`** for the same architecture:
+
+| Project | `MsRdpEx.dll` and `ironrdpax.dll` |
+|---|---|
+| With a `win-x64` or `win-arm64` runtime identifier | Build or publish output root |
+| Without a runtime identifier (.NET AnyCPU, .NET Framework libraries) | `runtimes\win-x64\native` and `runtimes\win-arm64\native` |
+| Publishing with `PreserveStoreLayout=true` | The package's `runtimes\win-<arch>\native` directory under the store layout |
+
+There is no x86 `ironrdpax.dll`. Requesting it for an x86 runtime produces a warning. SDK-style .NET Framework executables default to an x86 runtime unless you target another architecture, such as `PlatformTarget=x64`. `MsRdpExIronRdpAxSupported` is `true` when the selected package contains `ironrdpax.dll`; otherwise `MsRdpExIronRdpAx=true` fails the build.
+
+MsRdpEx attaches its hooks when it loads unless IronRDP is already selected, so set `MSRDPEX_AXNAME=ironrdp` before the first MsRdpEx use for a hook-free process. If a Microsoft ActiveX is activated later in the same process, MsRdpEx attaches its hooks at that point, unless they were disabled with `MSRDPEX_HOOK_ENABLED=0` or `RdpCoreApi.AxHookEnabled = false`.
+
+Recording and output mirroring properties (set them before the first frame):
+
+| Property | Type | Description |
+|---|---|---|
+| `OutputMirrorEnabled` | `VT_BOOL` | Mirror the session output (implied by the recording options below). |
+| `VideoRecordingEnabled` | `VT_BOOL` | Record WebM video. Requires `xmf.dll`, which is not in the NuGet package: set `MSRDPEX_XMF_DLL` to an absolute path or place `xmf.dll` next to `ironrdpax.dll`. Enabling fails without the encoder. |
+| `DumpBitmapUpdates` | `VT_BOOL` | Write `frame_NNNN.bmp` files and `frame_meta.psv`. |
+| `VideoRecordingCursor` | `VT_BOOL` | Draw the cursor in the video (default off). |
+| `VideoRecordingQuality` | `VT_I4` | 1 to 10 (default 5). |
+| `VideoRecordingFrameRate` | `VT_I4` | 0 to 30 (default 0). |
+| `RecordingPath` | `VT_BSTR` | Absolute directory; empty uses `%LocalAppData%\MsRdpEx\recordings`. Output is `<path>\<session id>\recording-N.webm` and `recording.json`. |
+| `RecordingSessionId` | `VT_BSTR` | Recording GUID; empty uses the session ID. |
+| `RecordingPipeName` | `VT_BSTR` | Local named pipe that receives raw WebM per connection instead of files. A reader that blocks a write for 2 seconds stops the output with `HRESULT_FROM_WIN32(ERROR_TIMEOUT)` in `RecordingError`. |
+| `RecordingError` | `VT_I4` | Read-only HRESULT of an asynchronous recording failure, or 0. |
+
+Disable recording outputs before disabling `OutputMirrorEnabled`. Disconnecting finalizes the recording and, unlike the Microsoft controls, turns `OutputMirrorEnabled`, `DumpBitmapUpdates` and `VideoRecordingEnabled` off (automatic reconnection keeps them): enable them again and set a new `RecordingSessionId` for disk capture before reconnecting the same control. A failed output reads back as disabled: check `RecordingError`, set the failed output to false, and set a new `RecordingSessionId` before retrying disk capture. `ConnectToChildSession`, `IgnoreAuthenticationLevel` and `EnableHardwareMode=true` return `E_NOTIMPL`.
+
 ## Public ActiveX backends
 
-Set `MSRDPEX_AX_BACKEND=public` for a non-Microsoft `mstscax`-compatible replacement selected by `MSRDPEX_MSTSCAX_DLL`. MsRdpEx also automatically uses public mode when that replacement DLL is named `ironrdpax.dll`, unless `MSRDPEX_AX_BACKEND` is explicitly set. MsRdpEx continues to load the replacement DLL and forward its public COM class factory, but does not inspect the replacement client's undocumented Microsoft object layout.
+Set `MSRDPEX_AX_BACKEND=public` for another non-Microsoft `mstscax`-compatible replacement selected by `MSRDPEX_MSTSCAX_DLL`. MsRdpEx continues to load the replacement DLL and forward its public COM class factory, but does not inspect the replacement client's undocumented Microsoft object layout. (`ironrdpax.dll` uses the IronRDP backend above instead.)
 
-Public mode intentionally disables private extended-settings/property hooks and extended `.RDP` option processing, input/output window association (including output mirroring and recording), SSPI session correlation, and other features that depend on Microsoft private ActiveX internals. The default `private` mode retains standard `mstscax.dll` behavior. Any explicit backend value other than `public` retains private mode; automatic `ironrdpax.dll` detection applies only when the backend option is unset.
+Public mode intentionally disables private extended-settings/property hooks and extended `.RDP` option processing, input/output window association (including output mirroring and recording), SSPI session correlation, and other features that depend on Microsoft private ActiveX internals. The default `private` mode retains standard `mstscax.dll` behavior. Any explicit backend value other than `public` retains private mode; a `MSRDPEX_MSTSCAX_DLL` named `ironrdpax.dll` defaults to public mode when the backend option is unset.
 
 ## Building from source
 
@@ -208,3 +255,13 @@ cmake --build . --config Release
 ```
 
 You should now have mstscex.exe and MsRdpEx.dll.
+
+To download the prebuilt `ironrdpax.dll` from an IronRDP release and stage it in `dependencies\MsRdpEx\<arch>` for the NuGet package:
+
+```powershell
+.\scripts\ironrdpax.ps1                                   # x64 and arm64 from release ironrdp-activex-v0.1.0
+.\scripts\ironrdpax.ps1 -Version 0.1.0 -Arch x64          # a specific release and architecture
+.\scripts\ironrdpax.ps1 -IronRdpAxDirectory ..\IronRDP\target\ironrdp-activex # local IronRDP build-runtimes.ps1 output
+```
+
+The script verifies each archive against the release's `checksums` file. The default `-Version` and the package workflow's `ironrdpax-version` input name the same release; update both together.

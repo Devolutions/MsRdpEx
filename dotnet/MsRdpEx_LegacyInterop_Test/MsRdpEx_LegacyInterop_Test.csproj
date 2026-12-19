@@ -5,6 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <PreserveStoreLayout>true</PreserveStoreLayout>
     <MsRdpExPackageVersion Condition="'$(MsRdpExPackageVersion)' == ''">1.0.0</MsRdpExPackageVersion>
     <RestoreAdditionalProjectSources Condition="'$(MsRdpExTestPackageSource)' != ''">$(MsRdpExTestPackageSource)</RestoreAdditionalProjectSources>
   </PropertyGroup>
@@ -12,4 +13,18 @@
   <ItemGroup>
     <PackageReference Include="Devolutions.MsRdpEx" Version="[$(MsRdpExPackageVersion)]" />
   </ItemGroup>
+
+  <!-- Exercise the SDK's separate store-layout publish resolution during the package consumer build. -->
+  <Target Name="VerifyIronRdpAxExcludedFromStoreLayout" AfterTargets="Build"
+          DependsOnTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PreserveStoreLayout)' == 'true' And '$(MsRdpExIronRdpAx)' != 'true'">
+    <ItemGroup>
+      <_StoreNativeFiles Include="@(ResolvedFileToPublish)"
+                         Condition="'%(ResolvedFileToPublish.NuGetPackageId)' == 'Devolutions.MsRdpEx' And '%(ResolvedFileToPublish.AssetType)' == 'native'" />
+    </ItemGroup>
+    <Error Condition="'@(_StoreNativeFiles->WithMetadataValue('Filename', 'MsRdpEx'))' == ''"
+           Text="Store-layout publish is missing the native MsRdpEx.dll." />
+    <Error Condition="'%(_StoreNativeFiles.Filename)%(_StoreNativeFiles.Extension)' == 'ironrdpax.dll'"
+           Text="Store-layout publish included ironrdpax.dll without MsRdpExIronRdpAx=true." />
+  </Target>
 </Project>

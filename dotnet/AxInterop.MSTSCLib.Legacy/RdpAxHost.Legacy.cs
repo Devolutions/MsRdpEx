@@ -137,12 +137,68 @@ namespace AxMSTSCLib {
                 return rdclientax;
             }
 
+            if (axName.Equals("ironrdp") || axName.Equals("ironrdpax"))
+            {
+                return RdpGetIronRdpAxDllPath();
+            }
+
             if (axName.EndsWith(".dll") && File.Exists(axName))
             {
                 return axName;
             }
 
             return mstscax;
+        }
+
+        // ironrdpax.dll ships in the Devolutions.MsRdpEx NuGet package beside MsRdpEx.dll.
+        public static string RdpGetIronRdpAxDllPath()
+        {
+            string axPath = Environment.GetEnvironmentVariable("MSRDPEX_IRONRDPAX_DLL");
+
+            if (!string.IsNullOrEmpty(axPath))
+            {
+                return axPath;
+            }
+
+            string nativeSearchDirectories = AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string;
+            if (!string.IsNullOrEmpty(nativeSearchDirectories))
+            {
+                foreach (string directory in nativeSearchDirectories.Split(
+                    new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    axPath = Path.Combine(directory, "ironrdpax.dll");
+
+                    if (File.Exists(axPath))
+                    {
+                        return axPath;
+                    }
+                }
+            }
+
+            string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
+            axPath = Path.Combine(baseDirectory, "ironrdpax.dll");
+
+            if (File.Exists(axPath))
+            {
+                return axPath;
+            }
+
+            string rid;
+
+            switch (RuntimeInformation.ProcessArchitecture)
+            {
+                case Architecture.X86:
+                    rid = "win-x86";
+                    break;
+                case Architecture.Arm64:
+                    rid = "win-arm64";
+                    break;
+                default:
+                    rid = "win-x64";
+                    break;
+            }
+
+            return Path.Combine(baseDirectory, "runtimes", rid, "native", "ironrdpax.dll");
         }
 
         public static object RdpGetClassObject(Guid clsid, string axName, string rdpExDll)

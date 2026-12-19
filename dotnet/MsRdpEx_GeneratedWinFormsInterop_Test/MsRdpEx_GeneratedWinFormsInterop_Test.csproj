@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
     <MsRdpExComInterop>Generated</MsRdpExComInterop>
     <MsRdpExGeneratedWinForms>true</MsRdpExGeneratedWinForms>
+    <MsRdpExIronRdpAx>true</MsRdpExIronRdpAx>
     <MsRdpExPackageVersion Condition="'$(MsRdpExPackageVersion)' == ''">1.0.0</MsRdpExPackageVersion>
     <RestoreAdditionalProjectSources Condition="'$(MsRdpExTestPackageSource)' != ''">$(MsRdpExTestPackageSource)</RestoreAdditionalProjectSources>
   </PropertyGroup>

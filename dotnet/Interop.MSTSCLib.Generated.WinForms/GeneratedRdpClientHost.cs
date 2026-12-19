@@ -18,7 +18,8 @@ public sealed class GeneratedRdpClientHostOptions
 
     /// <summary>
     /// Selects the RDP ActiveX DLL when <see cref="RdpExDll"/> is not specified.
-    /// Supported values include <c>mstsc</c> and <c>msrdc</c>.
+    /// Supported values include <c>mstsc</c>, <c>msrdc</c> and <c>ironrdp</c> (ironrdpax.dll),
+    /// or a path to an ActiveX DLL.
     /// </summary>
     public string AxName { get; init; } = "mstsc";
 
@@ -133,9 +134,46 @@ public sealed partial class GeneratedRdpClientHost : AxHost
             axName.Equals("rdclientax", StringComparison.OrdinalIgnoreCase))
             return rdclientax;
 
+        if (axName.Equals("ironrdp", StringComparison.OrdinalIgnoreCase) ||
+            axName.Equals("ironrdpax", StringComparison.OrdinalIgnoreCase))
+            return GetIronRdpAxLibraryPath();
+
         return axName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(axName)
             ? axName
             : mstscax;
+    }
+
+    // ironrdpax.dll ships in the Devolutions.MsRdpEx NuGet package beside MsRdpEx.dll.
+    private static string GetIronRdpAxLibraryPath()
+    {
+        string? overridePath = Environment.GetEnvironmentVariable("MSRDPEX_IRONRDPAX_DLL");
+        if (!string.IsNullOrEmpty(overridePath))
+            return overridePath;
+
+        string? nativeSearchDirectories = AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string;
+        if (!string.IsNullOrEmpty(nativeSearchDirectories))
+        {
+            foreach (string directory in nativeSearchDirectories.Split(
+                new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string path = Path.Combine(directory, "ironrdpax.dll");
+                if (File.Exists(path))
+                    return path;
+            }
+        }
+
+        string localPath = Path.Combine(AppContext.BaseDirectory, "ironrdpax.dll");
+        if (File.Exists(localPath))
+            return localPath;
+
+        string rid = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X86 => "win-x86",
+            Architecture.Arm64 => "win-arm64",
+            _ => "win-x64",
+        };
+
+        return Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", "ironrdpax.dll");
     }
 
     private static class ComClassFactory

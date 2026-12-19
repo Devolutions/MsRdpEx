@@ -47,6 +47,20 @@ public:
     virtual void __stdcall DumpFrameWithCursor() = 0;
 };
 
+/*
+ * Optional frame counter for RDP controls that implement IMsRdpExInstance
+ * natively (ironrdpax.dll) instead of exposing a MsRdpEx output mirror object.
+ * GetFrameVersion is safe to call from one background capture thread and
+ * changes after every committed shadow bitmap update.
+ * IID: 6B1E2C7A-9F4D-4B8E-A3C5-2D7F0E91B4A6
+ */
+struct __declspec(novtable)
+    IMsRdpExFrameSource : public IUnknown
+{
+public:
+    virtual uint32_t __stdcall GetFrameVersion() = 0;
+};
+
 class CMsRdpExInstance;
 class CMsRdpClient;
 

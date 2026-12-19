@@ -1,0 +1,7 @@
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    DllGetTscCtlVer
+    FakeAx_GetClassFactory
+    FakeAx_GetClassObjectCalls
+    FakeAx_GetFactoryRefs

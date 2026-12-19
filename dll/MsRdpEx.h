@@ -187,6 +187,17 @@ struct _MsRdpEx_rdclientax
 };
 typedef struct _MsRdpEx_rdclientax MsRdpEx_rdclientax;
 
+// ironrdpax.dll implements the MsRdpEx extensions natively: it is never wrapped or hooked.
+struct _MsRdpEx_ironrdpax
+{
+    bool initialized;
+    HMODULE hModule;
+    char* filename;
+    fnDllCanUnloadNow DllCanUnloadNow;
+    fnDllGetClassObject DllGetClassObject;
+};
+typedef struct _MsRdpEx_ironrdpax MsRdpEx_ironrdpax;
+
 void MsRdpEx_SetAxHookEnabled(bool axHookEnabled);
 
 bool CDECL MsRdpEx_UsePrivateAxLayout();
@@ -201,10 +212,17 @@ bool CDECL MsRdpEx_rdclientax_Load(MsRdpEx_rdclientax* dll, const char* filename
 bool CDECL MsRdpEx_rdclientax_Init(MsRdpEx_rdclientax* dll);
 void CDECL MsRdpEx_rdclientax_Uninit(MsRdpEx_rdclientax* dll);
 
+char* CDECL MsRdpEx_GetIronRdpAxPath(const char* axName);
+bool CDECL MsRdpEx_ironrdpax_Load(MsRdpEx_ironrdpax* dll, const char* filename);
+void CDECL MsRdpEx_ironrdpax_Uninit(MsRdpEx_ironrdpax* dll);
+
 bool MsRdpEx_GetAxHookEnabled();
 
 LONG MsRdpEx_AttachHooks();
 LONG MsRdpEx_DetachHooks();
+bool MsRdpEx_AreHooksAttached();
+LONG MsRdpEx_AttachLoaderHooks();
+LONG MsRdpEx_DetachLoaderHooks();
 
 bool MsRdpEx_IsAddressInModule(PVOID pAddress, LPCTSTR pszModule);
 bool MsRdpEx_IsAddressInRdpAxModule(PVOID pAddress);

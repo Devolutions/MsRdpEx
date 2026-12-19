@@ -11,6 +11,10 @@ on:
           description: 'Detours git commit'
           default: '4b8c659'
           required: true
+      ironrdpax-version:
+          description: 'IronRDP ActiveX release version (ironrdp-activex-v<version>)'
+          default: '0.1.0'
+          required: true
       sign-nuget:
         description: 'Sign nuget package'
         required: true
@@ -37,6 +41,7 @@ jobs:
       package-env: ${{ steps.info.outputs.package-env }}
       package-version: ${{ steps.info.outputs.package-version }}
       detours-git-commit: ${{ steps.info.outputs.detours-git-commit }}
+      ironrdpax-version: ${{ steps.info.outputs.ironrdpax-version }}
       sign-nuget: ${{ steps.info.outputs.sign-nuget }}
       skip-publish: ${{ steps.info.outputs.skip-publish }}
       dry-run: ${{ steps.info.outputs.dry-run }}
@@ -84,14 +89,33 @@ jobs:
             $DetoursGitCommit = '4b8c659'
           }
 
+          $IronRdpAxVersion = '${{ inputs.ironrdpax-version }}'
+          if ([string]::IsNullOrEmpty($IronRdpAxVersion)) {
+            $IronRdpAxVersion = '0.1.0'
+          }
+
+          if ($IronRdpAxVersion -NotMatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw "invalid IronRDP ActiveX version format: $IronRdpAxVersion, expected: 1.2.3"
+          }
+
+          # Fail before the native builds if the IronRDP ActiveX release does not exist
+          $IronRdpAxChecksumsUrl = "https://github.com/Devolutions/IronRDP/releases/download/ironrdp-activex-v$IronRdpAxVersion/checksums"
+          try {
+            Invoke-WebRequest -Uri $IronRdpAxChecksumsUrl -Method Head -MaximumRetryCount 3 | Out-Null
+          } catch {
+            throw "IronRDP ActiveX release ironrdp-activex-v$IronRdpAxVersion not found ($IronRdpAxChecksumsUrl): $_"
+          }
+
           echo "package-env=$PackageEnv" >> $Env:GITHUB_OUTPUT
           echo "package-version=$PackageVersion" >> $Env:GITHUB_OUTPUT
           echo "detours-git-commit=$DetoursGitCommit" >> $Env:GITHUB_OUTPUT
+          echo "ironrdpax-version=$IronRdpAxVersion" >> $Env:GITHUB_OUTPUT
           echo "sign-nuget=$($SignNuget.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
           echo "skip-publish=$($SkipPublish.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
           echo "dry-run=$($DryRun.ToString().ToLower())" >> $Env:GITHUB_OUTPUT
 
           echo "::notice::Version: $PackageVersion"
+          echo "::notice::IronRDP ActiveX: $IronRdpAxVersion"
           echo "::notice::DryRun: $DryRun"
 
   build-native:
@@ -154,7 +178,7 @@ jobs:
           $MsvcArch = @{"x86"="Win32";"x64"="x64";"arm64"="ARM64"}["${{matrix.arch}}"]
           cmake -G "Visual Studio 17 2022" -A $MsvcArch -DWITH_DOTNET=OFF -B $BuildDir
           cmake --build $BuildDir --config Release
-          New-Item -ItemType Directory -Path "dependencies/MsRdpEx/$Arch" | Out-Null
+          New-Item -ItemType Directory -Path "dependencies/MsRdpEx/$Arch" -Force | Out-Null
           @('MsRdpEx.dll','MsRdpEx.pdb','mstscex.exe','msrdcex.exe', 'vmconnectex.exe') | % {
             Copy-Item "$BuildDir/Release/$_" "dependencies/MsRdpEx/$Arch"
           }
@@ -239,6 +263,13 @@ jobs:
             Expand-Archive $_ "dependencies\$Name\$Arch\" -Force
           }
 
+      # Signed and added to the x64 and arm64 zip packages with MsRdpEx.dll below (IronRDP has no x86 build)
+      - name: Download IronRDP ActiveX
+        shell: pwsh
+        run: |
+          $IronRdpAxVersion = '${{ needs.preflight.outputs.ironrdpax-version }}'
+          .\scripts\ironrdpax.ps1 -Version $IronRdpAxVersion
+
       - name: Code sign zip packages
         shell: pwsh
         run: |
@@ -297,32 +328,43 @@ jobs:
             'x64' = 0x8664
             'arm64' = 0xAA64
           }
+          # IronRDP publishes ironrdpax.dll for x64 and arm64 only
+          $ExpectedPayloads = @{
+            'x86' = @('MsRdpEx.dll')
+            'x64' = @('MsRdpEx.dll', 'ironrdpax.dll')
+            'arm64' = @('MsRdpEx.dll', 'ironrdpax.dll')
+          }
 
           foreach ($Architecture in $ExpectedMachines.Keys) {
-            $NativeDll = Join-Path $ValidationDirectory "runtimes\win-$Architecture\native\MsRdpEx.dll"
-            if (-not (Test-Path $NativeDll)) {
-              throw "NuGet package is missing the win-$Architecture MsRdpEx.dll payload."
-            }
+            foreach ($NativeName in $ExpectedPayloads[$Architecture]) {
+              $NativeDll = Join-Path $ValidationDirectory "runtimes\win-$Architecture\native\$NativeName"
+              if (-not (Test-Path $NativeDll)) {
+                throw "NuGet package is missing the win-$Architecture $NativeName payload."
+              }
 
-            $Bytes = [System.IO.File]::ReadAllBytes($NativeDll)
-            if ($Bytes.Length -lt 0x40 -or $Bytes[0] -ne 0x4d -or $Bytes[1] -ne 0x5a) {
-              throw "NuGet native payload '$NativeDll' is not a PE file."
-            }
+              $Bytes = [System.IO.File]::ReadAllBytes($NativeDll)
+              if ($Bytes.Length -lt 0x40 -or $Bytes[0] -ne 0x4d -or $Bytes[1] -ne 0x5a) {
+                throw "NuGet native payload '$NativeDll' is not a PE file."
+              }
 
-            $PeOffset = [System.BitConverter]::ToInt32($Bytes, 0x3c)
-            if ($PeOffset -lt 0 -or $Bytes.Length -lt ($PeOffset + 6) -or
-                $Bytes[$PeOffset] -ne 0x50 -or $Bytes[$PeOffset + 1] -ne 0x45) {
-              throw "NuGet native payload '$NativeDll' has an invalid PE header."
-            }
+              $PeOffset = [System.BitConverter]::ToInt32($Bytes, 0x3c)
+              if ($PeOffset -lt 0 -or $Bytes.Length -lt ($PeOffset + 6) -or
+                  $Bytes[$PeOffset] -ne 0x50 -or $Bytes[$PeOffset + 1] -ne 0x45) {
+                throw "NuGet native payload '$NativeDll' has an invalid PE header."
+              }
 
-            $Machine = [System.BitConverter]::ToUInt16($Bytes, $PeOffset + 4)
-            if ($Machine -ne $ExpectedMachines[$Architecture]) {
-              throw "NuGet native payload '$NativeDll' has PE machine 0x$('{0:X4}' -f $Machine); expected 0x$('{0:X4}' -f $ExpectedMachines[$Architecture])."
+              $Machine = [System.BitConverter]::ToUInt16($Bytes, $PeOffset + 4)
+              if ($Machine -ne $ExpectedMachines[$Architecture]) {
+                throw "NuGet native payload '$NativeDll' has PE machine 0x$('{0:X4}' -f $Machine); expected 0x$('{0:X4}' -f $ExpectedMachines[$Architecture])."
+              }
             }
           }
 
           dotnet test .\dotnet\MsRdpEx_Test\MsRdpEx_Test.csproj -c Release -p:CMakeOutputPath="$ManagedOutput" -v:minimal
           dotnet run --project .\dotnet\MsRdpEx_LegacyInterop_Test\MsRdpEx_LegacyInterop_Test.csproj -c Release -p:MsRdpExTestPackageSource="$PackageSource" -p:MsRdpExPackageVersion="$PackageVersion" --no-launch-profile
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
           dotnet run --project .\dotnet\MsRdpEx_GeneratedWinFormsInterop_Test\MsRdpEx_GeneratedWinFormsInterop_Test.csproj -c Release -p:MsRdpExTestPackageSource="$PackageSource" -p:MsRdpExPackageVersion="$PackageVersion" --no-launch-profile
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE

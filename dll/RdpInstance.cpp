@@ -14,6 +14,7 @@
 #include "RdpInstanceInternal.h"
 
 extern "C" const GUID IID_IMsRdpExInstance;
+extern "C" const GUID IID_IMsRdpExFrameSource;
 
 MsRdpEx_WTSPluginReference::MsRdpEx_WTSPluginReference(IUnknown* plugin) : m_plugin(plugin) {}
 
@@ -678,6 +679,7 @@ void MsRdpEx_Instance_ReconnectUsingGdi(IMsRdpExInstance* instance)
 struct _MsRdpEx_OutputMirrorCapture
 {
     IMsRdpExInstance* instance;
+    IMsRdpExFrameSource* frameSource;
     DWORD ownerThreadId;
 };
 
@@ -705,7 +707,18 @@ HRESULT STDAPICALLTYPE MsRdpEx_OutputMirrorCapture_Create(
     }
 
     capture->instance = instance;
+    capture->frameSource = NULL;
     capture->ownerThreadId = GetCurrentThreadId();
+
+    // Native implementations (ironrdpax.dll) have no MsRdpEx output mirror: query their
+    // frame counter here, on the owning apartment, so the capture thread never calls QueryInterface.
+    LPVOID outputMirror = NULL;
+    if (FAILED(instance->GetOutputMirrorObject(&outputMirror)) || !outputMirror)
+    {
+        if (FAILED(pInstance->QueryInterface(IID_IMsRdpExFrameSource, (void**)&capture->frameSource)))
+            capture->frameSource = NULL;
+    }
+
     *ppCapture = capture;
     return S_OK;
 }
@@ -715,6 +728,9 @@ uint32_t STDAPICALLTYPE MsRdpEx_OutputMirrorCapture_GetFrameVersion(
 {
     if (!pCapture || !pCapture->instance)
         return 0;
+
+    if (pCapture->frameSource)
+        return pCapture->frameSource->GetFrameVersion();
 
     MsRdpEx_OutputMirror* outputMirror = NULL;
     if (FAILED(pCapture->instance->GetOutputMirrorObject(
@@ -767,6 +783,8 @@ void STDAPICALLTYPE MsRdpEx_OutputMirrorCapture_Release(
             "MsRdpEx_OutputMirrorCapture_Release must run on its creating thread");
     }
 
+    if (pCapture->frameSource)
+        pCapture->frameSource->Release();
     if (pCapture->instance)
         pCapture->instance->Release();
     delete pCapture;

@@ -1,6 +1,7 @@
 ﻿EXPORTS
     CheckKdcProxyUrlToName
     PrepareGatewayShutdown
+    PrepareIronRdpAxShutdown
     CreatePluginReferenceInstance
     RegisterPluginReferenceInstance
     UnregisterPluginReferenceInstance
